@@ -177,6 +177,14 @@ export interface Expense {
 export type ExpenseInput = Pick<Expense, "label" | "amount" | "source" | "deduction">;
 export type OpeningExpense = ExpenseInput & Pick<Expense, "id" | "createdAt">;
 
+export type CashFloatSource = { source: Expense["source"]; deduction: ExpenseDeduction };
+export interface CashFloatAddition extends CashFloatSource {
+  id: string;
+  amount: number;
+  createdAt: string;
+  by?: string;
+}
+
 export interface Business {
   id: string;
   name: string;
@@ -193,6 +201,8 @@ export interface Shift {
   openedAt: string;
   closedAt: string | null;
   openingCash: number;
+  /** Cash added during the shift, already included in openingCash. */
+  floatAdditions?: CashFloatAddition[];
   menu: Product[];
   /** Absent on shifts and device snapshots from before the first menu edit. */
   menuVersion?: string;

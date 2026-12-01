@@ -29,6 +29,7 @@ export function presentShift(
     openedAt: new Date(row.openedAt).toISOString(),
     closedAt: row.closedAt && new Date(row.closedAt).toISOString(),
     openingCash: row.openingCash,
+    ...(row.floatAdditions?.length ? { floatAdditions: row.floatAdditions } : {}),
     menu: row.menu,
     menuVersion: row.menuHistory.at(-1)?.id,
     legacyStockUses: legacyStockUses(row.menu, row.menuHistory.map((revision) => revision.previousMenu)),

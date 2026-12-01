@@ -9,6 +9,8 @@ import { blocked } from "@/lib/reject";
 import { CashCounter, type CashValue } from "./cash-count";
 import { useRecordSave } from "./records";
 import { countOf, StockQuantityInput } from "./stock-count";
+import { expenseTeammates } from "./expenses";
+import { initialMoneySource, MoneySourcePicker, selectedMoneySource } from "./money-source";
 import { formatMoney, MoneyField, Sheet } from "./ui";
 
 export function TillCountEditor({ kind, stockId, shift, state, currency, onSave, onClose }: {
@@ -35,6 +37,9 @@ export function TillCountEditor({ kind, stockId, shift, state, currency, onSave,
   const [mode, setMode] = useState<"add" | "set">(kind === "float" || stockId ? "set" : "add");
   const [quantity, setQuantity] = useState(() => stockId ? String(round(Math.max(0, initial.left[stockId]))) : "");
   const [cash, setCash] = useState<CashValue>({});
+  const sources = { payments: state.business?.settings.payments ?? shift.settings.payments, teammates: expenseTeammates(state) };
+  const [selection, setSelection] = useState(() => initialMoneySource(sources));
+  const deduction = selectedMoneySource(selection, sources);
   const { busy, error, run } = useRecordSave(onClose);
   const isCash = kind === "float";
   const previous = isCash ? initial.shift.openingCash : initial.left[itemId] ?? null;
@@ -49,6 +54,8 @@ export function TillCountEditor({ kind, stockId, shift, state, currency, onSave,
     : mode === "add" && !entered ? "Enter an amount to add."
     : !isCash && !validCount(amount) ? "Enter a stock count from 0 to 1,000,000."
     : isCash && amount > 2147483647 ? "Amount is too large." : false;
+  const sourceReason = isCash && mode === "add" && !deduction
+    ? selection.source === "pocket" ? "Choose a teammate." : "Choose a payment method." : false;
 
   function select(nextId: string, nextMode: typeof mode) {
     setItemId(nextId);
@@ -59,10 +66,12 @@ export function TillCountEditor({ kind, stockId, shift, state, currency, onSave,
 
   return (
     <Sheet title={isCash ? "Cash float" : "Adjust stock"} onClose={onClose} busy={busy}
-      footer={<button className="btn block" disabled={busy} {...blocked(reason)} onClick={() => void run(async () => {
-        if (amount === undefined) return false;
+      footer={<button className="btn block" disabled={busy} {...blocked(reason || sourceReason)} onClick={() => void run(async () => {
+        if (amount === undefined || reason || sourceReason) return false;
         await onSave(isCash
-          ? { kind: "float", previous: initial.shift.openingCash, previousCount: initial.shift.openingCount, amount, count: mode === "set" ? cash.count : undefined }
+          ? { kind: "float", previous: initial.shift.openingCash, previousCount: initial.shift.openingCount, amount, count: mode === "set" ? cash.count : undefined,
+            ...(mode === "add" && deduction ? { addition: { source: selection.source, deduction } } : {}),
+          }
           : { kind: "stock", stockId: itemId, previous, amount, addition: mode === "add", ...(!item ? { newItem: { name: name.trim(), unit: unit.trim() } } : {}) }, initial.requestId);
         return true;
       })}>{busy ? "Saving…" : "Save changes"}</button>}
@@ -92,6 +101,7 @@ export function TillCountEditor({ kind, stockId, shift, state, currency, onSave,
           </label>}
       {mode === "add" && entered !== undefined && entered > 0 && amount !== undefined &&
         <p className="between"><span className="label">{isCash ? "New float" : "New count"}</span><strong>{display(amount)}</strong></p>}
+      {isCash && mode === "add" && <MoneySourcePicker sources={sources} selection={selection} onChange={setSelection} disabled={busy} />}
       {error && <p className="alert" role="alert">{error}</p>}
     </Sheet>
   );

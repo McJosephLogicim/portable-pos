@@ -1,7 +1,7 @@
 import { countRows } from "./cash";
 import { APP_NAME, appIcons, leaderboardCrown } from "./app-brand";
 import type { LeaderboardShare } from "./insights";
-import { differenceText, expenseSourceLabel, paymentAmounts, type ShiftReport } from "./report";
+import { differenceText, expenseSourceLabel, floatSourceLabel, paymentAmounts, type ShiftReport } from "./report";
 import { itemInitials } from "./item-photos";
 import { round, unitText } from "./stock";
 import { leaderboardColors } from "./theme";
@@ -475,6 +475,21 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
         }),
       );
     }, "Cash drawer");
+  }
+
+  if (r.floatAdditions?.length) {
+    const additions = r.floatAdditions;
+    const row = 58;
+    card(additions.length * row - 14, (ctx, top) => {
+      additions.forEach((entry, i) => {
+        const ty = top + i * row;
+        if (i) divider(ctx, ty - 14);
+        const amount = fmt(entry.amount);
+        text(ctx, fit(floatSourceLabel(entry), font(15, 500), R - L - width(amount, font(15, 500)) - 16), L, ty, font(15, 500), ink);
+        text(ctx, fit(`${entry.time}${entry.by ? ` · recorded by ${entry.by}` : ""}`, font(13.5), R - L), L, ty + 22, font(13.5), ink2);
+        text(ctx, fmt(entry.amount), R, ty, font(15, 500), ink, "right");
+      });
+    }, "Cash added", "included in float");
   }
 
   /* ---------- expenses ---------- */

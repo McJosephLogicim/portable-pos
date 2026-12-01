@@ -7,7 +7,7 @@ import { brandShareText } from "./share-brand";
 import { shiftName } from "./shift-name";
 import { round, stockModel, unitText } from "./stock";
 import { dayOf, seatsOpen, shiftRoleNames } from "./team";
-import type { Booking, Business, Expense, Product, Sale, Shift } from "./types";
+import type { Booking, Business, CashFloatAddition, Expense, Product, Sale, Shift } from "./types";
 
 export interface StockRow {
   id: string;
@@ -47,6 +47,7 @@ export interface ShiftReport {
   expenses: Expense[];
   tillExpenses: number;
   pocketExpenses: number;
+  floatAdditions?: (CashFloatAddition & { time: string })[];
   cash: {
     float: number;
     floatCount?: CashCount;
@@ -139,6 +140,12 @@ export function shiftReport(
     const id = member?.id ?? name;
     owed.set(id, { name, amount: (owed.get(id)?.amount ?? 0) + expense.amount });
   }
+  for (const addition of shift.floatAdditions ?? []) {
+    if (addition.source !== "pocket") continue;
+    const { id, name: saved } = addition.deduction;
+    const name = extra.names?.[id] || saved;
+    owed.set(id, { name, amount: (owed.get(id)?.amount ?? 0) + addition.amount });
+  }
 
   const nameOf = (s: { memberId: string; name: string }) => extra.names?.[s.memberId] || s.name;
   const staff = booking?.staff.map(nameOf).filter(Boolean) ?? [];
@@ -180,6 +187,7 @@ export function shiftReport(
     expenses,
     tillExpenses: totals.tillExpenses,
     pocketExpenses: totals.pocketExpenses,
+    ...(shift.floatAdditions?.length ? { floatAdditions: shift.floatAdditions.map((entry) => ({ ...entry, time: time.format(new Date(entry.createdAt)) })) } : {}),
     cash: {
       float: shift.openingCash,
       ...(shift.openingCount ? { floatCount: shift.openingCount } : {}),
@@ -199,6 +207,10 @@ type Format = (minor: number) => string;
 export function expenseSourceLabel(expense: Omit<Expense, "shiftId">) {
   if (expense.source === "pocket") return `Paid by ${expense.deduction?.name ?? (expense.by || "staff")}`;
   return expense.deduction ? `From till · ${expense.deduction.name}` : "From the till";
+}
+
+export function floatSourceLabel(addition: CashFloatAddition) {
+  return `${addition.source === "pocket" ? "From team" : "From till"} · ${addition.deduction.name}`;
 }
 
 export function differenceText(value: number, fmt: Format) {
@@ -259,6 +271,11 @@ export function reportLines(r: ShiftReport, fmt: Format): ReportLine[] {
       const source = expenseSourceLabel(expense);
       out.push({ lead: expense.label + " ", expense: fmt(expense.amount), tail: ` (${source[0].toLowerCase() + source.slice(1)})` });
     }
+  }
+  if (r.floatAdditions?.length) {
+    out.push("", "CASH ADDED (included in float)");
+    for (const addition of r.floatAdditions)
+      out.push(`${fmt(addition.amount)} · ${floatSourceLabel(addition)} · ${addition.time}${addition.by ? ` · recorded by ${addition.by}` : ""}`);
   }
   out.push("", "CASH");
   out.push(`Float ${fmt(r.cash.float)}`);

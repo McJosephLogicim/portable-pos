@@ -1,10 +1,10 @@
 import { checkCount, type CashCount } from "./cash";
 import { setShiftStock, stockLeft, validCount } from "./domain";
 import { shiftStock } from "./stock";
-import type { Sale, Shift, StockCountEvent, StockItem } from "./types";
+import type { CashFloatSource, PaymentMethod, Sale, Shift, StockCountEvent, StockItem } from "./types";
 
 export type TillCount =
-  | { kind: "float"; previous: number; previousCount?: CashCount; amount: number; count?: CashCount }
+  | { kind: "float"; previous: number; previousCount?: CashCount; amount: number; count?: CashCount; addition?: CashFloatSource }
   | { kind: "stock"; stockId: string; previous: number | null; amount: number; addition?: boolean; newItem?: { name: string; unit: string } };
 
 export function tillStockItems(shift: Shift, catalog: StockItem[] = []) {
@@ -14,13 +14,34 @@ export function tillStockItems(shift: Shift, catalog: StockItem[] = []) {
 }
 
 /** Only change the count the seller saw. Another device may have sold or recounted meanwhile. */
-export function adjustTillCount(shift: Shift, sales: Sale[], catalog: StockItem[] | undefined, change: TillCount) {
+export function adjustTillCount(shift: Shift, sales: Sale[], catalog: StockItem[] | undefined, change: TillCount, recorded?: {
+  id: string; at: string; by?: string;
+  payments: PaymentMethod[]; teammates: { id: string; name: string }[];
+}) {
   if (shift.closedAt) throw Error("This till has closed.");
   if (change.kind === "float") {
+    if (recorded && shift.floatAdditions?.some((entry) => entry.id === recorded.id)) return shift;
     if (shift.openingCash !== change.previous || JSON.stringify(shift.openingCount ?? {}) !== JSON.stringify(change.previousCount ?? {})) throw Error("The float changed. Reopen the editor for the latest amount.");
     if (!Number.isSafeInteger(change.amount) || change.amount < 0 || change.amount > 2147483647)
       throw Error("Enter a valid cash float.");
-    return { ...shift, openingCash: change.amount, openingCount: checkCount(change.count, change.amount) };
+    let floatAdditions = shift.floatAdditions;
+    if (change.addition) {
+      const amount = change.amount - change.previous;
+      if (!recorded || amount <= 0) throw Error("Enter an amount to add.");
+      const { source, deduction } = change.addition;
+      const payment = source === "till" ? recorded.payments.find((method) => method.id === deduction.id && method.on) : undefined;
+      const selected = source === "pocket" ? recorded.teammates.find((person) => person.id === deduction.id) : payment;
+      if (!selected || (source === "pocket") !== (deduction.kind === "member"))
+        throw Error(source === "pocket" ? "Choose a teammate." : "Choose a payment method.");
+      const kind = payment?.kind ?? "member";
+      floatAdditions = [...(floatAdditions ?? []), {
+        id: recorded.id, amount, createdAt: recorded.at, by: recorded.by,
+        source, deduction: { id: selected.id, name: selected.name, kind },
+      }];
+    }
+    return { ...shift, openingCash: change.amount, openingCount: checkCount(change.count, change.amount),
+      ...(floatAdditions?.length ? { floatAdditions } : {}),
+    };
   }
   if (!validCount(change.amount)) throw Error("Enter a stock count from 0 to 1,000,000.");
   const items = tillStockItems(shift, catalog);

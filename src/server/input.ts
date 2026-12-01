@@ -317,7 +317,11 @@ const command = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("adjustTill"), deviceId: key, shiftId: z.uuid(), requestId: z.uuid(),
     change: z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("float"), previous: amount, previousCount: cashCount.optional(), amount, count: cashCount.optional() }),
+      z.object({ kind: z.literal("float"), previous: amount, previousCount: cashCount.optional(), amount, count: cashCount.optional(),
+        addition: z.object({ source: z.enum(["till", "pocket"]), deduction: z.object({
+          id: key, name, kind: z.enum(["cash", "wallet", "card", "bank", "other", "member"]),
+        }) }).optional(),
+      }),
       z.object({
         kind: z.literal("stock"), stockId: key, previous: z.number().nullable(), amount: z.number().min(0).max(1000000),
         newItem: z.object({ name: z.string().trim().min(1).max(60), unit: z.string().trim().min(1).max(16) }).optional(),

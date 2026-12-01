@@ -237,7 +237,11 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
     }
     case "adjustTill": {
       if (!state.shift || state.shift.id !== input.shiftId || state.closingShiftId) throw Error("Reopen the active till to change its counts.");
-      const shift = adjustTillCount(state.shift, state.sales, state.business?.settings.stockItems, input.change);
+      const shift = adjustTillCount(state.shift, state.sales, state.business?.settings.stockItems, input.change, {
+        id: input.requestId, at: operation?.at ?? new Date().toISOString(), by: state.me?.name,
+        payments: state.business?.settings.payments ?? state.shift.settings.payments,
+        teammates: state.teamRoster ?? (state.team ?? []).filter((person) => person.joined),
+      });
       return { ...state, shift, shifts: state.shifts.map((s) => s.id === shift.id ? shift : s) };
     }
     case "profile": {

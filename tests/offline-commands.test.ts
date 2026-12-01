@@ -57,7 +57,10 @@ test("an offline shift, till, catalog, sale, expense, float and close replay in 
   }, pin);
   await queue({ action: "open", bookingId, openingCash: 100, checked: [], stock: {} });
   await queue({ action: "menu", pin, menu: [{ ...tea, price: 350 }] });
-  await queue({ action: "adjustTill", shiftId: bookingId, requestId: crypto.randomUUID(), change: { kind: "float", previous: 100, amount: 500 } });
+  await queue({ action: "adjustTill", shiftId: bookingId, requestId: crypto.randomUUID(), change: {
+    kind: "float", previous: 100, amount: 500,
+    addition: { source: "pocket", deduction: { id: first.me!.memberId, name: first.me!.name, kind: "member" } },
+  } });
   await saveCart(user, [{ productId: "tea", optionIds: [], quantity: 1 }]);
   const { sale } = await checkout(user, "cash", 350);
   await logExpense(user, { label: "Cups", amount: 50, source: "till" });
@@ -86,6 +89,9 @@ test("an offline shift, till, catalog, sale, expense, float and close replay in 
   assert.equal(state.shifts.length, 1);
   assert.equal(state.shifts[0].difference, 0);
   assert.equal(state.shifts[0].openingCash, 500);
+  assert.equal(state.shifts[0].floatAdditions?.length, 1);
+  assert.equal(state.shifts[0].floatAdditions?.[0].amount, 400);
+  assert.equal(state.shifts[0].floatAdditions?.[0].deduction.id, first.me!.memberId);
   assert.equal(state.sales.length, 1);
   assert.equal(state.sales[0].id, sale.id);
   assert.equal(state.sales[0].total, 350);

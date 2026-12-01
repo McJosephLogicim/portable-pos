@@ -15,6 +15,7 @@ import {
 import { isNull, sql } from "drizzle-orm";
 import type {
   Expense,
+  CashFloatAddition,
   Organizer,
   Place,
   Product,
@@ -73,6 +74,7 @@ export const shifts = register
       openedAt: date("opened_at").notNull(),
       closedAt: date("closed_at"),
       openingCash: money("opening_cash").notNull(),
+      floatAdditions: jsonb("float_additions").$type<CashFloatAddition[]>(),
       countedCash: money("counted_cash"),
       difference: money("difference"),
       menu: jsonb().$type<Product[]>().notNull(),

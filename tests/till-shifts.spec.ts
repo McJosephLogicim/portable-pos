@@ -363,6 +363,14 @@ test("an open till can add and correct stock and float, then share each payment 
   await page.getByRole("button", { name: "Edit cash float" }).click();
   await float.getByRole("button", { name: "Add", exact: true }).click();
   await float.getByLabel("Cash to add").fill("50");
+  await expect(float.getByRole("combobox", { name: "Payment method" })).toHaveValue("Cash");
+  await float.getByRole("button", { name: "From team", exact: true }).click();
+  const teammate = float.getByRole("combobox", { name: "Teammate" });
+  await teammate.click();
+  const teamOptions = float.getByRole("listbox", { name: "Teammate" });
+  await expect(teamOptions.getByRole("option", { name: "Ana Cruz Owner" })).toBeVisible();
+  await expect(teamOptions.getByRole("option", { name: /Kim Dela Cruz/ })).toHaveCount(0);
+  await teamOptions.getByRole("option", { name: "Bea Santos Member" }).click();
   await float.getByRole("button", { name: "Save changes" }).click();
   await expect(float).toBeHidden();
   await page.getByRole("button", { name: "Edit cash float" }).click();
@@ -412,6 +420,9 @@ test("an open till can add and correct stock and float, then share each payment 
   await expect(text.getByText("− ₱50", { exact: true })).toHaveCSS("color", red);
   await expect(text).toContainText("Paper cups 8 / 0 / 5");
   await expect(text).toContainText("= Expected ₱2,950");
+  await expect(text).toContainText("CASH ADDED (included in float)");
+  await expect(text).toContainText("₱50 · From team · Bea Santos");
+  await expect(text).toContainText("Pay back Bea Santos ₱50");
 });
 
 test("phone payment rows show only net, with the calculation in the sheet and on desktop", async ({ page }, testInfo) => {

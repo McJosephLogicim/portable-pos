@@ -446,14 +446,20 @@ export async function runCommand(
       ensure(open && open.id === cmd.shiftId, "Reopen the active till to change its counts.", 409);
       if (!await claimRegisterEvent(tx, open.id, cmd.requestId, { action: cmd.action, change: cmd.change })) return snapshot(access);
       const sold = cmd.change.kind === "stock" ? (await tx.select().from(sales).where(eq(sales.shiftId, open.id))).map(presentSale) : [];
+      const teammates = cmd.change.kind === "float" && cmd.change.addition?.source === "pocket"
+        ? await tx.select({ id: members.id, name: members.name }).from(members)
+          .where(and(eq(members.businessId, business.id), isNotNull(members.userId))) : [];
       let next;
       try {
-        next = adjustTillCount(presentShift(open, business.currency), sold, business.settings?.stockItems, cmd.change);
+        next = adjustTillCount(presentShift(open, business.currency), sold, business.settings?.stockItems, cmd.change, {
+          id: cmd.requestId, at: occurredAt, by: member.name,
+          payments: business.settings?.payments ?? legacyShiftSettings(business.currency).payments, teammates,
+        });
       } catch (error) {
         ensure(false, (error as Error).message, 409);
       }
       await tx.update(shifts).set(cmd.change.kind === "float"
-        ? { openingCash: next.openingCash, openingCount: next.openingCount ?? null }
+        ? { openingCash: next.openingCash, openingCount: next.openingCount ?? null, floatAdditions: next.floatAdditions ?? null }
         : { stockSets: next.stockSets, settings: next.settings }).where(eq(shifts.id, open.id));
     } else if (cmd.action === "mergeStock") {
       const rows = await tx
