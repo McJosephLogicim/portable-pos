@@ -33,6 +33,7 @@ async function fixture(page: Page, many = false) {
           ...Array.from({ length: many ? 77 : 3 }, (_, i) => ({ id: `supply-${i}`, name: `Supply ${String(i + 1).padStart(3, "0")} for the next shift`, unit: "piece", group: ["Stock", "Prep", "Equipment"][i % 3] })),
         ];
         state.business!.settings.stockItems = items;
+        state.menu.push({ id: "needed-bread", name: "Bread", category: "Bakery", price: 100, groups: [], stock: true });
         state.shift!.settings.stockItems = items;
         state.shift!.menu = []; state.shift!.openingCash = 0;
         state.shift!.stock = { milk: 6, syrup: 2, pitcher: 1 };
@@ -135,4 +136,37 @@ test("long needed lists continue across bounded report images without dropping i
   const draws = await page.evaluate(() => (window as unknown as { reportDraws: { text: string; y: number; height: number }[] }).reportDraws);
   for (let i = 1; i <= 77; i++) expect(draws.some((row) => row.text === `Supply ${String(i).padStart(3, "0")} for the next shift`)).toBe(true);
   expect(draws.every((row) => row.y >= 0 && row.y + row.height <= 900)).toBe(true);
+});
+
+test("menu stock can be requested by quantity and saved on the needed report page", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page);
+  await page.getByRole("button", { name: "Count drawer and close", exact: true }).click();
+  const close = page.getByRole("dialog", { name: "Close shift", exact: true });
+  await close.getByRole("button", { name: "Type the total", exact: true }).click();
+  await close.getByRole("textbox", { name: "Cash on hand", exact: true }).fill("0");
+  const needed = close.getByRole("region", { name: "Needed for next shift", exact: true });
+  await needed.getByRole("button", { name: "Add", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Items needed", exact: true });
+  await picker.getByRole("searchbox").fill("Menu items");
+  await picker.getByRole("button", { name: "Bread Menu items · piece", exact: true }).click();
+  await picker.getByRole("button", { name: "Done · 1 selected", exact: true }).click();
+  await needed.getByRole("textbox", { name: "Needed Bread in piece", exact: true }).fill("12");
+  await context.setOffline(true);
+  await close.getByRole("button", { name: "Close shift and see report", exact: true }).click();
+  const pin = page.getByRole("dialog", { name: "Owner PIN", exact: true });
+  for (const digit of "1234") await pin.getByRole("button", { name: digit, exact: true }).click();
+  await pin.getByRole("button", { name: "Confirm", exact: true }).click();
+  const report = page.getByRole("dialog", { name: "Report", exact: true });
+  const preview = report.locator(".report-preview img");
+  await expect(preview).toBeVisible();
+  while (!(await preview.getAttribute("alt"))?.includes("Needed for next shift")) {
+    await report.getByRole("button", { name: "Next report page" }).click();
+    await expect(preview).toBeVisible();
+  }
+  const drawn = await page.evaluate(() => (window as unknown as { reportDraws: { text: string }[] }).reportDraws.map((row) => row.text));
+  expect(drawn).toContain("Menu items");
+  expect(drawn).toContain("Bread");
+  expect(drawn).toContain("12 pieces");
+  await saveEveryPage(page);
 });

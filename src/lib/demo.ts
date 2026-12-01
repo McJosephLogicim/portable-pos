@@ -435,7 +435,7 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       if (rentProblem) throw Error(rentProblem);
       const closingStock = checkClosing(shift, input.closingStock);
       const closingCount = checkCount(input.closingCount, input.countedCash);
-      const closingNeeds = checkClosingNeeds(shift, state.business?.settings.stockItems, input.closingNeeds);
+      const closingNeeds = checkClosingNeeds(shift, state.business?.settings.stockItems, input.closingNeeds, state.menu);
       const { used, left } = stockReplay(shift, state.sales);
       const leftStock = Object.fromEntries(
         Object.entries({ ...left, ...closingStock }).map(([id, n]) => [id, Math.max(0, round(n))]),

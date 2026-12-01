@@ -4,27 +4,28 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { closingNeedItems } from "@/lib/closing-needs";
 import { unitText } from "@/lib/stock";
-import type { ClosingNeed, Shift, StockItem } from "@/lib/types";
+import type { ClosingNeed, Product, Shift, StockItem } from "@/lib/types";
 import { AddButton } from "./add-menu";
 import { MultiSelectSheet } from "./multi-select";
 import { StockQuantityInput } from "./stock-count";
 
-export function ClosingNeeds({ shift, catalog, value, onChange, disabled }: {
+export function ClosingNeeds({ shift, catalog, menu, value, onChange, disabled }: {
   shift: Shift;
   catalog?: StockItem[];
+  menu?: Product[];
   value: Record<string, string>;
   onChange: (value: Record<string, string>) => void;
   disabled?: boolean;
 }) {
   const [picking, setPicking] = useState(false);
-  const items = closingNeedItems(shift, catalog);
+  const items = closingNeedItems(shift, catalog, menu);
   const byId = new Map(items.map((item) => [item.id, item]));
   const picked = Object.keys(value);
   const changeSelection = (ids: string[]) => onChange(Object.fromEntries(ids.map((id) => [id, value[id] ?? "1"])));
   return <section className="stack gap-10" aria-label="Needed for next shift">
     <div className="between section-head">
       <p className="group-title">Needed for next shift</p>
-      <AddButton secondary disabled={disabled} blockedReason={!items.length && "Add items to Stock or Prep first."} onClick={() => setPicking(true)} />
+      <AddButton secondary disabled={disabled} blockedReason={!items.length && "Add stock, prep, or counted menu items first."} onClick={() => setPicking(true)} />
     </div>
     <p className="label">Add what to bring or prepare, and how much.</p>
     {picked.length > 0 && <div className="card card-list">

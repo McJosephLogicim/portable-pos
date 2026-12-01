@@ -607,7 +607,7 @@ export async function runCommand(
         try {
           closingStock = checkClosing(present, cmd.closingStock);
           closingCount = checkCount(cmd.closingCount, cmd.countedCash);
-          closingNeeds = checkClosingNeeds(present, business.settings?.stockItems, cmd.closingNeeds);
+          closingNeeds = checkClosingNeeds(present, business.settings?.stockItems, cmd.closingNeeds, business.menu);
         } catch (error) {
           ensure(false, (error as Error).message);
         }

@@ -436,7 +436,7 @@ export function CloseSheet({
   const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? []);
   const closingNeeds = Object.entries(needed).map(([stockId, amount]) => ({ stockId, amount: countOf(amount) ?? 0 }));
   let needsProblem = "";
-  try { checkClosingNeeds(shift, state.business?.settings.stockItems, closingNeeds); }
+  try { checkClosingNeeds(shift, state.business?.settings.stockItems, closingNeeds, state.menu); }
   catch (error) { needsProblem = errorText(error); }
   const closingProblem = rentProblem || (counted === undefined ? "Count the cash in the drawer first."
     : uncounted > 0 ? `Count ${uncounted === 1 ? "the last item" : `the ${uncounted} items left`} first.` : needsProblem);
@@ -511,7 +511,7 @@ export function CloseSheet({
           onChange={(id, value) => setCounts((all) => ({ ...all, [id]: value }))}
         />
       )}
-      <ClosingNeeds shift={shift} catalog={state.business?.settings.stockItems} value={needed} onChange={setNeeded} disabled={busy} />
+      <ClosingNeeds shift={shift} catalog={state.business?.settings.stockItems} menu={state.menu} value={needed} onChange={setNeeded} disabled={busy} />
       <BoothPhotos value={closingPhotos} onChange={setClosingPhotos} onBusyChange={setPhotosBusy} disabled={busy} />
       {error && (
         <p className="alert" role="alert">
