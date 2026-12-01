@@ -57,15 +57,15 @@ test("float sources persist across phones and retries with server-owned teammate
   const retry = await call(request);
   assert.equal(retry.shift!.floatAdditions?.length, 1);
   assert.equal(retry.shift!.floatAdditions?.[0].deduction.name, boot.me!.name);
-  const cash = boot.business!.settings.payments.find((p) => p.kind === "cash")!;
+  const funding = boot.business!.settings.payments.find((p) => p.id === "gcash")!;
   await call({ ...request, requestId: randomUUID(), change: {
     kind: "float", previous: 30000, amount: 70000,
-    addition: { source: "till", deduction: { id: cash.id, name: "Forged cash", kind: "bank" } },
+    addition: { source: "till", deduction: { id: funding.id, name: "Forged source", kind: "bank" } },
   } });
   const other = await call({ action: "bootstrap", deviceId: randomUUID(), till: shiftId });
   assert.equal(other.shift!.openingCash, 70000);
   assert.equal(other.shift!.floatAdditions?.length, 2);
-  assert.deepEqual(other.shift!.floatAdditions?.[1].deduction, { id: cash.id, name: cash.name, kind: cash.kind });
+  assert.deepEqual(other.shift!.floatAdditions?.[1].deduction, { id: funding.id, name: funding.name, kind: funding.kind });
   assert.equal(other.expenses?.length, 0);
   const report = shiftReport(other.shift!, other.sales, [], other.business!);
   assert.equal(report.payBack[0].amount, 30000);

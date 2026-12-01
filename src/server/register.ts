@@ -453,7 +453,7 @@ export async function runCommand(
       try {
         next = adjustTillCount(presentShift(open, business.currency), sold, business.settings?.stockItems, cmd.change, {
           id: cmd.requestId, at: occurredAt, by: member.name,
-          payments: business.settings?.payments ?? legacyShiftSettings(business.currency).payments, teammates,
+          payments: (business.settings ?? defaultSettings(business.currency)).payments, teammates,
         });
       } catch (error) {
         ensure(false, (error as Error).message, 409);
