@@ -204,6 +204,42 @@ test("short join links stay short and find their team and shift again", () => {
   assert.equal(readJoinCode("abcd"), null);
 });
 
+test("opening carries only the previous shift's closing counts, including till-only equipment", {
+  skip: !process.env.POS_TEST_DATABASE_URL,
+}, async () => {
+  process.env.DATABASE_URL = process.env.POS_TEST_DATABASE_URL;
+  const owner = randomUUID(), deviceId = randomUUID(), pin = "4821", equipment = randomUUID();
+  const cmd = (input: object) => runCommand(owner, { deviceId, pin, ...input });
+  const boot = await cmd({ action: "setup", name: "Stock handoff", currency: "PHP", timeZone: "UTC" });
+  const tea = { id: "tea", name: "Tea", category: "", price: 100, groups: [], stock: true };
+  await cmd({ action: "menu", menu: [dcc, tea] });
+  await cmd({ action: "settings", name: "Stock handoff", currency: "PHP", timeZone: "UTC",
+    settings: { ...boot.business!.settings, stockItems: [{ ...strawberry, onHand: 30 }, { ...ice, onHand: 4 }] },
+  });
+  const open = async (stock?: Record<string, number>) =>
+    (await cmd({ action: "open", till: null, bookingId: await shiftNow(cmd, pin), openingCash: 0, stock })).shift!;
+  const close = (shift: Shift, closingStock: Record<string, number>) =>
+    cmd({ action: "close", shiftId: shift.id, till: shift.id, countedCash: 0, closingStock });
+  const first = await open({ tea: 5, ice: 8 });
+  const eventId = randomUUID();
+  await cmd({ action: "sync", till: first.id, events: [{
+    type: "stockCount", id: eventId, shiftId: first.id, at: new Date().toISOString(),
+    item: { id: equipment, name: "Pitcher", unit: "piece" }, previous: null, amount: 3, addition: true,
+  }] });
+  await close(first, { sb: 0, tea: 2, [equipment]: 3 });
+
+  const next = await open({ tea: 4 });
+  assert.deepEqual(next.stock, { sb: 0, ice: 4, tea: 4, [equipment]: 3 });
+  assert.deepEqual(next.settings.stockItems?.find((item) => item.id === equipment),
+    { id: equipment, name: "Pitcher", unit: "piece", tillOnly: true });
+  await close(next, { tea: 1, [equipment]: 2 });
+
+  const third = await open();
+  assert.deepEqual(third.stock, { sb: 30, ice: 4, tea: 1, [equipment]: 2 });
+  await close(third, { tea: 0 });
+  assert.deepEqual((await open()).stock, { sb: 30, ice: 4, tea: 0 });
+});
+
 test(
   "the server keeps the float's coins, expenses and the closing count",
   {

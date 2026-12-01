@@ -253,10 +253,37 @@ export function validCount(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1_000_000 && round(n) === n;
 }
 
+/** Shift numbers follow the register's opening order, even when tills overlap. */
+export function lastClosedShift(shifts: Shift[]) {
+  return shifts.reduce<Shift | undefined>((last, shift) =>
+    shift.closedAt && (!last || shift.number > last.number) ? shift : last, undefined);
+}
+
+export function openingStockModel(menu: Product[], catalog: StockItem[] | undefined, previous?: Shift) {
+  const { items, limits } = stockModel(catalog, menu);
+  const current = new Map(items.map((item) => [item.id, item]));
+  const catalogIds = new Set(catalog?.map((item) => item.id));
+  const priorItems = new Map(previous && shiftStock(previous).items.map((item) => [item.id, item]));
+  const extra: StockItem[] = [];
+  const carried = Object.fromEntries<number>(Object.entries(previous?.closingStock ?? {}).flatMap<[string, number]>(([id, amount]) => {
+    if (!validCount(amount) || (previous?.mergedAt && catalogIds.has(id))) return [];
+    const before = priorItems.get(id);
+    const item = current.get(id);
+    if (item) return !before || item.unit === before.unit ? [[id, amount]] : [];
+    // Older tills recorded items added mid-shift as stock events without a catalog flag.
+    if (!before || !(before.tillOnly || (
+      !Object.hasOwn(previous?.stock ?? {}, id) && previous?.stockSets?.some((set) => set.stockId === id && set.eventId && !set.catalogItem)
+    ))) return [];
+    const { name, unit } = before;
+    extra.push({ id, name, unit, tillOnly: true });
+    return [[id, amount]];
+  }));
+  return { items: [...items, ...extra], limits, carried, extra };
+}
+
 /**
- * Check what the opening screen sends. Menu items set to "Count it" must be counted.
- * Counting stock and prep items is optional: one left uncounted starts from the amount
- * saved on it, and one with neither isn't tracked. Every checklist line must be ticked.
+ * Use a fresh count when entered, then the previous closing count, then the catalog default.
+ * Menu items set to "Count it" need a count, and every checklist line must be ticked.
  */
 export function checkOpening(
   menu: Product[],
@@ -264,14 +291,14 @@ export function checkOpening(
   checklist: { id: string }[],
   stock: Record<string, number>,
   checked: string[],
+  model = openingStockModel(menu, stockItems),
 ) {
-  const { items } = stockModel(stockItems, menu);
+  const { items, limits, carried } = model;
   const opening: Record<string, number> = {};
-  const { limits } = stockModel(stockItems, menu);
   for (const item of items) {
-    const counted = stock[item.id];
-    if (limits.has(item.id) && !validCount(counted)) throw Error(`Count the ${item.name} before opening.`);
+    const counted = stock[item.id] ?? carried[item.id];
     if (counted !== undefined && !validCount(counted)) throw Error(`Check the count for ${item.name}.`);
+    if (limits.has(item.id) && counted === undefined) throw Error(`Count the ${item.name} before opening.`);
     const start = counted ?? item.onHand;
     if (validCount(start)) opening[item.id] = start;
   }
@@ -348,7 +375,9 @@ export function setShiftStock(
   for (const id of ids) {
     const item = stockItems?.find((i) => i.id === id);
     if (!item) continue;
-    if (!tracked.some((i) => i.id === id)) tracked.push({ id: item.id, name: item.name, unit: item.unit });
+    if (!tracked.some((i) => i.id === id)) tracked.push({
+      id: item.id, name: item.name, unit: item.unit, ...(item.tillOnly ? { tillOnly: true } : {}),
+    });
     sets.push({ stockId: id, amount: now[id], at });
   }
   return {

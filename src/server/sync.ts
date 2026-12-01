@@ -3,7 +3,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { makeSale, priceLines, shiftTotals, stockReplay, totalLines, validCount } from "../lib/domain";
 import { reversalLabel } from "../lib/reversal-approval";
 import { applyStockCount, tillStockItems } from "../lib/till-counts";
-import type { ReversalEvent, Shift, StockCountEvent, SyncIssue } from "../lib/types";
+import type { ReversalEvent, Shift, StockCountEvent, StockItem, SyncIssue } from "../lib/types";
 import { isOnShift } from "../lib/team";
 import type { Transaction } from "./db";
 import { ensure, RegisterError } from "./errors";
@@ -78,10 +78,9 @@ export async function closingFigures(tx: Transaction, shift: Shift, countedCash:
   return { difference: countedCash - expectedCash, usedStock, leftStock };
 }
 
-async function checkStockMovement(tx: Transaction, current: Shift, event: StockCountEvent) {
+async function checkStockMovement(tx: Transaction, current: Shift, event: StockCountEvent, catalog: StockItem[] | undefined) {
   if (current.mergedAt) return "This till’s leftovers have already been merged.";
-  const [business] = await tx.select({ settings: businesses.settings }).from(businesses).where(eq(businesses.id, current.businessId));
-  const items = tillStockItems(current, business.settings?.stockItems);
+  const items = tillStockItems(current, catalog);
   if (!items.some((item) => item.id === event.item.id)) {
     if (items.some((item) => item.name.toLowerCase() === event.item.name.toLowerCase()))
       return "This item was added on another device. Select the existing item to adjust its count.";
@@ -183,10 +182,12 @@ export async function applyEvents(
         const problem = await reverseSavedSale(tx, shift, event, recorder);
         if (problem) rejection = "Reversal declined. " + problem;
       } else {
-        const problem = await checkStockMovement(tx, current, event);
+        const [business] = await tx.select({ settings: businesses.settings }).from(businesses).where(eq(businesses.id, current.businessId));
+        const catalog = business?.settings?.stockItems;
+        const problem = await checkStockMovement(tx, current, event, catalog);
         if (problem) rejection = "Stock count declined. " + problem;
         else {
-          current = applyStockCount(current, event);
+          current = applyStockCount(current, event, catalog);
           await tx.update(shifts).set({ stockSets: current.stockSets, settings: current.settings }).where(eq(shifts.id, shift.id));
         }
       }

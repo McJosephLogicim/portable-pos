@@ -108,8 +108,10 @@ export interface StockItem {
   name: string;
   /** piece, pack, kg… */
   unit: string;
+  /** Added on the till, outside the business catalog. */
+  tillOnly?: true;
   /**
-   * What each shift starts with, in the item's unit, unless it's counted at opening.
+   * Default starting quantity, in the item's unit, when there is no opening or closing count.
    * Shifts never change it, so booths and shifts don't overwrite each other.
    */
   onHand?: number;
@@ -144,6 +146,8 @@ export interface StockPrep {
 export interface StockSet {
   eventId?: string;
   addition?: boolean;
+  /** This event counted an existing catalog or menu item. */
+  catalogItem?: true;
   stockId: string;
   amount: number;
   /** ISO time it was set. */

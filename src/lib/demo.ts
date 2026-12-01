@@ -2,7 +2,7 @@ import { canonical } from "./offline-command";
 import { adjustTillCount, type TillCount } from "./till-counts";
 import { demoMenu, demoStockItems } from "./demo-menu";
 import { checkCount, type CashCount } from "./cash";
-import { changeMenuItem, checkClosing, checkOpening, mergeLeftovers, setShiftStock, shiftTotals, stockReplay, updateShiftMenu, type MenuItemChange } from "./domain";
+import { changeMenuItem, checkClosing, checkOpening, lastClosedShift, mergeLeftovers, openingStockModel, setShiftStock, shiftTotals, stockReplay, updateShiftMenu, type MenuItemChange } from "./domain";
 import { batchIngredientProblem, checkPrepRecipes, duplicateSku, hasStockCostAmounts, pricingInCurrency, round, withoutMenuCosts, withoutStockCosts } from "./stock";
 import { changeMenuCategories, menuCategoryNames, type MenuCategoryChange } from "./menu-categories";
 import { demoPlan } from "./demo-plan";
@@ -193,7 +193,9 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       const business = state.business!;
       if (!state.menu.length) throw Error("Add a menu item before opening the till.");
       const checklist = business.settings.checklist ?? [];
-      const stock = checkOpening(state.menu, business.settings.stockItems, checklist, input.stock, input.checked);
+      const catalog = business.settings.stockItems;
+      const model = openingStockModel(state.menu, catalog, lastClosedShift(state.shifts));
+      const stock = checkOpening(state.menu, catalog, checklist, input.stock, input.checked, model);
       const openingCount = checkCount(input.openingCount, input.openingCash);
       if (!input.bookingId) throw Error("Pick a scheduled shift to start. Add one on Shifts first.");
       const booking = state.bookings?.find((b) => b.id === input.bookingId);
@@ -213,7 +215,11 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
           Math.max(0, ...state.shifts.map((s) => s.number)) + 1,
           input.openingCash,
           state.menu,
-          { ...checkoutSettings, currency: business.currency },
+          {
+            ...checkoutSettings,
+            ...(model.extra.length ? { stockItems: [...(catalog ?? []), ...model.extra] } : {}),
+            currency: business.currency,
+          },
         ),
         ...(operation ? { id: booking.id, openedAt: operation.at } : {}),
         ...(Object.keys(stock).length ? { stock } : {}),

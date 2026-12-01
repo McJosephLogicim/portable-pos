@@ -210,6 +210,7 @@ export function OptionalStockCount({
   expected,
   on,
   help,
+  note,
   onToggle,
   onChange,
 }: {
@@ -222,6 +223,7 @@ export function OptionalStockCount({
   expected?: Record<string, number>;
   on: boolean;
   help: string;
+  note?: string;
   onToggle: (on: boolean) => void;
   onChange: (id: string, value: string) => void;
 }) {
@@ -234,6 +236,7 @@ export function OptionalStockCount({
         <h2 className="group-title stock-count-title">{title}</h2>
         {shown.length > 0 && <span className="label">{counted} of {shown.length} counted</span>}
       </div>
+      {note && <p className="label">{note}</p>}
       {optional.length > 0 && (
         <div className="card card-pad between gap-12">
           <span className="row gap-6">

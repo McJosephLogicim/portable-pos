@@ -3,9 +3,9 @@
 import { useState, type ComponentProps } from "react";
 import { CalendarDays, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, FileText, Wallet } from "lucide-react";
 import type { Booking, ExpenseInput, RegisterState, Shift } from "@/lib/types";
-import { shiftTotals, stockLeft, stockReplay } from "@/lib/domain";
+import { lastClosedShift, openingStockModel, shiftTotals, stockLeft, stockReplay } from "@/lib/domain";
 import type { Closing, Opening } from "@/lib/demo";
-import { shiftStock, stockModel, unitText } from "@/lib/stock";
+import { shiftStock, unitText } from "@/lib/stock";
 import { itemPhotos } from "@/lib/item-photos";
 import { ItemPreview } from "./item-preview";
 import { shiftCurrency } from "./receipt";
@@ -222,15 +222,17 @@ function OpenShift({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmJoin, setConfirmJoin] = useState(false);
-  const { items: tracked, limits } = stockModel(business.settings.stockItems, state.menu);
+  const { items: tracked, limits, carried } = openingStockModel(state.menu, business.settings.stockItems, lastClosedShift(state.shifts));
   const checklist = business.settings.checklist ?? [];
   const saved = Object.fromEntries(tracked.flatMap((i) => (i.onHand === undefined ? [] : [[i.id, i.onHand]])));
+  const defaults = Object.fromEntries(Object.entries(carried).map(([id, amount]) => [id, String(amount)]));
   const [counting, setCounting] = useState(false);
-  const [counts, setCounts] = useState<Record<string, string>>({});
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const counts = { ...defaults, ...edits };
   const [checked, setChecked] = useState<string[]>([]);
   const value = cash.amount;
   const unticked = checklist.filter((c) => !checked.includes(c.id)).length;
-  const uncounted = tracked.filter((i) => limits.has(i.id) && countOf(counts[i.id]) === undefined).length;
+  const uncounted = tracked.filter((i) => limits.has(i.id) && carried[i.id] === undefined && countOf(edits[i.id]) === undefined).length;
   const OpeningClipboard = value !== undefined && !unticked && !uncounted ? ClipboardCheck : ClipboardList;
   const celebrate = useCelebrate();
   const [photo, setPhoto] = useState<{ text: string; image?: string } | null>(null);
@@ -279,15 +281,16 @@ function OpenShift({
       {tracked.length > 0 && (
         <OptionalStockCount
           title="Opening stock"
-          help="Menu items set to Count it are always counted. Stock and prep items are optional: anything you don't count starts from the amount saved on it, and sales take from it either way."
+          note={Object.keys(carried).length ? "Closing counts from the last shift are ready to use. Update any quantities that changed." : undefined}
+          help="Use the last shift’s closing counts or enter updated quantities. Other stock and prep items can start from their saved amounts. Menu items set to Count it need a count."
           items={tracked}
           photos={itemPhotos(state.menu)}
           required={limits}
           counts={counts}
-          expected={saved}
+          expected={{ ...saved, ...carried }}
           on={counting}
           onToggle={setCounting}
-          onChange={(id, value) => setCounts((all) => ({ ...all, [id]: value }))}
+          onChange={(id, value) => setEdits((all) => ({ ...all, [id]: value }))}
         />
       )}
       {checklist.length > 0 && (
@@ -362,7 +365,7 @@ function OpenShift({
               await onOpen({
                 openingCash: value!,
                 ...(cash.count ? { openingCount: cash.count } : {}),
-                stock: countedOnly(tracked.filter((i) => counting || limits.has(i.id)), counts),
+                stock: countedOnly(tracked.filter((i) => counting || limits.has(i.id)), edits),
                 checked,
                 bookingId: booking.id,
               });
@@ -479,7 +482,7 @@ export function CloseSheet({
       {tracked.length > 0 && (
         <OptionalStockCount
           title="Closing stock"
-          help="Menu items set to Count it are always counted. Stock and prep items are optional: anything you don't count is saved as what today's sales left, and the next shift starts from there."
+          help="Menu items set to Count it need a closing count. For stock, prep, and equipment, enter a closing count to carry that quantity to the next shift."
           items={tracked}
           photos={itemPhotos(shift.menu, state.menu)}
           required={limits}

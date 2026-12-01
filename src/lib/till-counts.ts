@@ -29,7 +29,7 @@ export function adjustTillCount(shift: Shift, sales: Sale[], catalog: StockItem[
     const name = change.newItem.name.trim().toLowerCase();
     if (item || items.some((entry) => entry.name.toLowerCase() === name))
       throw Error("This stock item already exists. Select it from the list.");
-    item = { id: change.stockId, ...change.newItem };
+    item = { id: change.stockId, ...change.newItem, tillOnly: true };
   }
   if (!item) throw Error("This item is no longer available.");
   const current = stockLeft(shift, sales)[item.id] ?? null;
@@ -38,15 +38,18 @@ export function adjustTillCount(shift: Shift, sales: Sale[], catalog: StockItem[
 }
 
 /** Replay a physical stock movement at the time it happened, including after a retry. */
-export function applyStockCount(shift: Shift, event: StockCountEvent): Shift {
+export function applyStockCount(shift: Shift, event: StockCountEvent, catalog?: StockItem[]): Shift {
   if (shift.stockSets?.some((set) => set.eventId === event.id)) return shift;
   const items = shift.settings.stockItems ?? [];
+  const known = tillStockItems(shift, catalog).find((entry) => entry.id === event.item.id);
+  const item: StockItem = { ...event.item, ...(!known && { tillOnly: true }) };
   return {
     ...shift,
     stockSets: [...(shift.stockSets ?? []), {
       stockId: event.item.id, amount: event.amount, at: event.at, addition: event.addition, eventId: event.id,
+      ...(known && !known.tillOnly && { catalogItem: true }),
     }],
-    settings: items.some((item) => item.id === event.item.id) ? shift.settings
-      : { ...shift.settings, stockItems: [...items, event.item] },
+    settings: items.some((entry) => entry.id === item.id) ? shift.settings
+      : { ...shift.settings, stockItems: [...items, item] },
   };
 }

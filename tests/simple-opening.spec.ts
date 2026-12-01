@@ -4,11 +4,11 @@ import type { RegisterState } from "../src/lib/types";
 // Run against a local demo: POS_TEST_APP_URL=http://localhost:3000 npx playwright test tests/simple-opening.spec.ts
 test.use({ viewport: { width: 390, height: 844 } });
 
-async function closedTill(page: Page, mode: "simple" | "advanced" = "simple", requirements = false, scheduled = false, emptyAsTeammate = false) {
+async function closedTill(page: Page, mode: "simple" | "advanced" = "simple", requirements = false, scheduled = false, emptyAsTeammate = false, handoff = false) {
   await page.goto(process.env.POS_TEST_APP_URL ?? "http://localhost:3000");
   await page.getByRole("button", { name: "Try the demo" }).click();
   await expect(page.getByRole("button", { name: "Account and settings" })).toBeVisible();
-  await page.evaluate(async ({ mode, requirements, scheduled, emptyAsTeammate }) => {
+  await page.evaluate(async ({ mode, requirements, scheduled, emptyAsTeammate, handoff }) => {
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open("portable-pos-register", 1);
       request.onerror = () => reject(request.error);
@@ -27,8 +27,16 @@ async function closedTill(page: Page, mode: "simple" | "advanced" = "simple", re
             state.menu = [];
             if (state.me) state.me.owner = false;
           }
+          state.shifts = handoff ? [{
+            ...state.shift!,
+            closedAt: new Date(Date.now() - 3600000).toISOString(),
+            closingStock: { milk: 0, pitcher: 2 },
+            settings: { ...state.shift!.settings, stockItems: [
+              { id: "milk", name: "Fresh milk", unit: "L" },
+              { id: "pitcher", name: "Pitcher", unit: "piece", tillOnly: true },
+            ] },
+          }] : [];
           state.shift = null;
-          state.shifts = [];
           const booking = state.bookings?.[0];
           state.bookings = scheduled && booking ? [{
             ...booking,
@@ -48,7 +56,7 @@ async function closedTill(page: Page, mode: "simple" | "advanced" = "simple", re
         tx.onabort = () => { db.close(); reject(tx.error); };
       };
     });
-  }, { mode, requirements, scheduled, emptyAsTeammate });
+  }, { mode, requirements, scheduled, emptyAsTeammate, handoff });
   await page.reload();
 }
 
@@ -105,6 +113,30 @@ for (const mode of ["simple", "advanced"] as const) {
   });
 }
 
+test("opening shows editable closing counts for stock and equipment", async ({ page }) => {
+  await closedTill(page, "simple", true, true, false, true);
+  await page.getByRole("button", { name: "Open till", exact: true }).click();
+  await page.getByRole("button", { name: /^Opening test/ }).click();
+  const opening = page.getByRole("region", { name: "Opening stock" });
+  await expect(opening.getByText(/Closing counts from the last shift/)).toBeVisible();
+  await opening.locator("summary").filter({ hasText: /^Stock and prep$/ }).click();
+  await expect(opening.getByText("0 L", { exact: true })).toBeVisible();
+  await expect(opening.getByText("2 pieces", { exact: true })).toBeVisible();
+  await opening.getByRole("switch", { name: "Count stock and prep" }).click();
+  const milk = opening.getByRole("textbox", { name: "How many L of Fresh milk" });
+  await expect(milk).toHaveValue("0");
+  await milk.fill("3.5");
+  await opening.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(opening.getByRole("textbox", { name: "How many piece of Pitcher" })).toHaveValue("2");
+  await page.getByRole("button", { name: "Type the total", exact: true }).click();
+  await page.getByRole("textbox", { name: "Starting cash", exact: true }).fill("0");
+  await page.getByRole("checkbox", { name: "Put out the QR stand" }).click();
+  await page.getByRole("button", { name: "Open till", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Add Espresso/ })).toBeVisible();
+  await page.getByRole("button", { name: "Till", exact: true }).click();
+  await expect(page.getByText("3.5 L left", { exact: true })).toBeVisible();
+  await expect(page.getByText("Pitcher", { exact: true })).toBeVisible();
+});
 
 test("Team members waiting for the first menu item see guidance without owner controls", async ({ page }) => {
   await closedTill(page, "advanced", false, false, true);

@@ -1,6 +1,6 @@
 import { commandBase, commandLabel, digest, exitsRegister, offlineActions, prepareCommandPhotos, type CommandEvent, type LocalAction, type OfflineRequest } from "./offline-command";
 import { isOnShift, ownerPlanActions } from "./team";
-import { checkStock, makeSale, priceLines, stockLeft, totalLines } from "./domain";
+import { checkStock, lastClosedShift, makeSale, openingStockModel, priceLines, stockLeft, totalLines } from "./domain";
 import { defaultSettings, legacyPayment, legacyShiftSettings } from "./settings";
 import { demoPlan } from "./demo-plan";
 import { DEMO, DEMO_PIN, demoAction, projectAction, isPracticeKey, practiceBootstrap, practiceMenu, type OwnerAction } from "./demo";
@@ -295,7 +295,12 @@ export async function queueCommand(key: string, action: LocalAction) {
   const input = action.action === "close" ? { ...action, shiftId: action.shiftId ?? initial.shift?.id } : action;
   const { pin, ...body } = { pin: undefined as string | undefined, ...input };
   const scope = business.id + ":" + initial.deviceId;
-  const { value: command, photos } = await prepareCommandPhotos(body, scope);
+  const previous = input.action === "open" ? lastClosedShift(initial.shifts) : undefined;
+  // Keep the quantities the phone sold against, even if another till closes before sync.
+  const commandBody = input.action === "open" && previous
+    ? { ...body, stock: { ...openingStockModel(initial.menu, business.settings.stockItems, previous).carried, ...input.stock } }
+    : body;
+  const { value: command, photos } = await prepareCommandPhotos(commandBody, scope);
   const bookingId = action.action === "booking" ? action.booking.id : action.action === "deleteBooking" ? action.bookingId : undefined;
   const base = commandBase(action.action, business, initial.menu, initial.organizers ?? [],
     bookingId ? initial.bookings?.find((b) => b.id === bookingId) : undefined);
@@ -303,6 +308,7 @@ export async function queueCommand(key: string, action: LocalAction) {
     id: crypto.randomUUID(), at: new Date().toISOString(), businessId: business.id, memberId: me.memberId,
     deviceId: initial.deviceId, till: initial.shift?.id ?? null, command,
     ...(base === undefined ? {} : { before: await digest((await prepareCommandPhotos(base, scope)).value) }),
+    ...(previous && { handoffShiftId: previous.id }),
   };
   let approval: string | undefined;
   if (pin !== undefined && key !== DEMO) {
@@ -443,9 +449,9 @@ export function mergeServer(
     let activeShift = data.shift;
     for (const event of pending) {
       if (event.type !== "stockCount") continue;
-      if (activeShift?.id === event.shiftId) activeShift = applyStockCount(activeShift, event);
+      if (activeShift?.id === event.shiftId) activeShift = applyStockCount(activeShift, event, data.business?.settings.stockItems);
       const record = shifts.get(event.shiftId);
-      if (record) shifts.set(record.id, applyStockCount(record, event));
+      if (record) shifts.set(record.id, applyStockCount(record, event, data.business?.settings.stockItems));
     }
     const sameTill = sameBusiness && current.shift?.id === data.shift?.id;
     const unlinked = data.shift && data.bookings && !data.bookings.some((booking) => booking.id === data.shift?.bookingId);
@@ -515,7 +521,7 @@ export function saveStockCount(key: string, shiftId: string, id: string, change:
     if (change.addition && amount <= 0) throw Error("Enter a positive quantity to add.");
     const event: StockCountEvent = { id, shiftId, type: "stockCount", at: new Date().toISOString(),
       item: { id: item.id, name: item.name, unit: item.unit }, amount, previous: change.previous, addition: Boolean(change.addition) };
-    const next = applyStockCount(shift, event);
+    const next = applyStockCount(shift, event, catalog);
     return { ...current, shift: next, shifts: current.shifts.map((s) => s.id === shiftId ? next : s), pending: [...current.pending, event] };
   });
 }

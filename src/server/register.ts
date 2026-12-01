@@ -5,7 +5,7 @@ import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { adjustTillCount } from "../lib/till-counts";
 import { checkCount } from "../lib/cash";
 import { changeMenuCategories, menuCategoryNames } from "../lib/menu-categories";
-import { changeMenuItem, checkClosing, checkOpening, mergeLeftovers, setShiftStock, updateShiftMenu } from "../lib/domain";
+import { changeMenuItem, checkClosing, checkOpening, mergeLeftovers, openingStockModel, setShiftStock, updateShiftMenu } from "../lib/domain";
 import {
   currencyDigits,
   defaultSettings,
@@ -14,7 +14,7 @@ import {
 } from "../lib/settings";
 import { batchIngredientProblem, hasStockCostAmounts, pricingInCurrency, withoutMenuCosts, withoutStockCosts } from "../lib/stock";
 import { isOnShift, linkBookingProblem, normalEmail, ownerPlanActions, planActions, startProblem, walkInBooking, type PlanCommand } from "../lib/team";
-import type { RegisterResponse } from "../lib/types";
+import type { RegisterResponse, StockItem } from "../lib/types";
 import { getDb, type Transaction } from "./db";
 import { ensure } from "./errors";
 import { parseCommand, readTill, validateMenu } from "./input";
@@ -346,14 +346,24 @@ export async function runCommand(
       ensure(!mine || (joined && mine.id === joined.id), "Close the current shift on this phone before starting another.", 409);
       const settings = business.settings ?? defaultSettings(business.currency);
       const checklist = settings.checklist ?? [];
+      let extraStockItems: StockItem[] = [];
       let stock, openingCount;
-      if (!joined) {
+      if (!joined || offline) {
         ensure(
           business.menu.length,
           "Add a menu item before opening the till.",
         );
+        const handoffShiftId = offline?.request.handoffShiftId;
+        // Replaying sales needs the handoff the phone used when it opened the till.
+        const [previous] = offline && !handoffShiftId ? [] : await tx.select().from(shifts)
+          .where(and(eq(shifts.businessId, business.id), isNotNull(shifts.closedAt),
+            handoffShiftId ? eq(shifts.id, handoffShiftId) : undefined))
+          .orderBy(desc(shifts.number)).limit(1);
+        ensure(!handoffShiftId || previous, "The closing counts used to open this till are unavailable.", 409);
+        const model = openingStockModel(business.menu, settings.stockItems, previous && presentShift(previous, business.currency));
+        extraStockItems = model.extra;
         try {
-          stock = checkOpening(business.menu, settings.stockItems, checklist, cmd.stock, cmd.checked);
+          stock = checkOpening(business.menu, settings.stockItems, checklist, cmd.stock, cmd.checked, model);
           openingCount = checkCount(cmd.openingCount, cmd.openingCash);
         } catch (error) {
           ensure(false, (error as Error).message);
@@ -371,7 +381,7 @@ export async function runCommand(
         if (offline) {
           ensure(isDeepStrictEqual(joined.menuHistory[0]?.previousMenu ?? joined.menu, withoutMenuCosts(business.menu)),
             "Another phone opened this till with a different menu. Review its register before syncing sales.", 409);
-          ensure(joined.openingCash === cmd.openingCash && isDeepStrictEqual(joined.stock ?? {}, cmd.stock),
+          ensure(joined.openingCash === cmd.openingCash && isDeepStrictEqual(joined.stock ?? {}, stock),
             "Another phone opened this till with different counts. Review the opening float and stock.", 409);
         }
         view.till = joined.id;
@@ -415,6 +425,7 @@ export async function runCommand(
           menu: withoutMenuCosts(business.menu),
           settings: {
             ...checkoutSettings,
+            ...(extraStockItems.length ? { stockItems: [...(checkoutSettings.stockItems ?? []), ...extraStockItems] } : {}),
             currency: business.currency,
           },
         }).returning({ id: shifts.id });

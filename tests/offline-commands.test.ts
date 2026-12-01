@@ -7,6 +7,40 @@ import type { RegisterResponse } from "../src/lib/types";
 import { shiftNow } from "./schedule";
 
 const database = process.env.POS_TEST_DATABASE_URL;
+
+test("offline opening replays the handoff the phone used even after another till closes", { skip: !database }, async () => {
+  process.env.DATABASE_URL = database;
+  const user = crypto.randomUUID(), pin = "6349", otherDevice = crypto.randomUUID(), equipment = crypto.randomUUID();
+  const call = (input: object) => runCommand(user, { pin, ...input });
+  const first = await call({ action: "setup", name: "Offline handoff", timeZone: "UTC", currency: "USD" });
+  await mergeServer(user, first);
+  const { deviceId } = await loadRegister(user);
+  const tea = { id: "tea", name: "Tea", category: "Drinks", price: 300, groups: [], stock: true };
+  await call({ action: "menu", menu: [tea] });
+  const previousId = await shiftNow(call, pin);
+  const nextId = await shiftNow(call, pin);
+  const otherId = await shiftNow(call, pin);
+  await call({ action: "open", bookingId: previousId, deviceId, till: null, openingCash: 0, stock: { tea: 8 } });
+  await call({ action: "adjustTill", shiftId: previousId, deviceId, till: previousId, requestId: crypto.randomUUID(),
+    change: { kind: "stock", stockId: equipment, previous: null, amount: 2, newItem: { name: "Thermos", unit: "piece" } },
+  });
+  await mergeServer(user, await call({ action: "close", shiftId: previousId, deviceId, till: previousId,
+    countedCash: 0, closingStock: { tea: 5, [equipment]: 2 },
+  }));
+
+  const offline = (await queueCommand(user, { action: "open", bookingId: nextId, openingCash: 0, checked: [], stock: {} })).state;
+  const expected = { tea: 5, [equipment]: 2 };
+  assert.deepEqual(offline.shift?.stock, expected);
+  const event = offline.pending[0];
+  assert.ok(event.type === "command");
+  await call({ action: "open", bookingId: otherId, deviceId: otherDevice, till: null, openingCash: 0, stock: { tea: 10 } });
+  await call({ action: "close", shiftId: otherId, deviceId: otherDevice, till: otherId, countedCash: 0, closingStock: { tea: 9 } });
+
+  const replay = () => call({ action: "offlineCommand", request: event.request });
+  assert.deepEqual((await replay()).shift?.stock, expected);
+  assert.deepEqual((await replay()).shift?.stock, expected);
+});
+
 test("an offline shift, till, catalog, sale, expense, float and close replay in order after reload", { skip: !database }, async () => {
   process.env.DATABASE_URL = database;
   const user = crypto.randomUUID(), pin = "6349";

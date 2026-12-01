@@ -19,6 +19,8 @@ export interface OfflineRequest {
   till: string | null;
   command: Record<string, unknown>;
   before?: string;
+  /** The closed shift this device used for the starting counts. */
+  handoffShiftId?: string;
 }
 
 export interface CommandEvent {

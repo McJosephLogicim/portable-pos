@@ -10,6 +10,7 @@ const envelope = z.object({
     id: z.uuid(), at: z.iso.datetime(), businessId: z.uuid(), memberId: z.uuid(),
     deviceId: z.string().min(1).max(128), till: z.uuid().nullable(),
     command: z.record(z.string(), z.unknown()), before: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    handoffShiftId: z.uuid().optional(),
   }).strict(),
   approval: z.string().max(512).optional(),
 });
