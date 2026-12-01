@@ -927,6 +927,8 @@ export interface SellProps {
   online: boolean;
   pending: boolean;
   onCart: (cart: CartLine[]) => Promise<void>;
+  /** Pull current checkout settings while opening the cached payment screen. */
+  onCharge?: () => void;
   onCheckout: (
     tender: Tender,
     received: number,
@@ -1004,6 +1006,7 @@ export function SellScreen({
   online,
   pending,
   onCart,
+  onCharge,
   onCheckout,
   onAvailability,
   onReverse,
@@ -1344,7 +1347,7 @@ export function SellScreen({
           className={`charge-bar ${styles.chargeBar}`}
           ref={fadeOnExit}
           disabled={busy}
-          onClick={() => { setPaid(false); setCharging(true); }}
+          onClick={() => { setPaid(false); setCharging(true); onCharge?.(); }}
           aria-label={blocked ? "Review order with sold-out items" : preview ? "Test checkout" : `Charge ${formatMoney(total, currency)} for ${count} ${count === 1 ? "item" : "items"}`}
         >
           <span className="badge">{count}</span>

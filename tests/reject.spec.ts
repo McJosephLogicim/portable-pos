@@ -96,6 +96,31 @@ test("checkout settings explain why the last payment method stays enabled", asyn
   await expect(cash).toBeChecked();
 });
 
+test("a new payment method appears in Sell without reopening the till", async ({ page }) => {
+  await page.goto(process.env.POS_TEST_APP_URL ?? "http://localhost:3000");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  await page.getByRole("button", { name: /Payment methods/ }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "New payment method" });
+  await editor.getByRole("combobox", { name: "Payment method", exact: true }).fill("BPI");
+  await page.getByRole("option", { name: "BPI Bank", exact: true }).click();
+  await editor.getByRole("button", { name: "Add", exact: true }).click();
+  const pin = page.getByRole("dialog", { name: "Owner PIN", exact: true });
+  for (const digit of "1234") await pin.getByRole("button", { name: digit, exact: true }).click();
+  await pin.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(page.locator(".toast:not(.exit-ghost)")).toContainText("Saved");
+
+  await page.getByRole("button", { name: "Sell", exact: true }).click();
+  await page.getByRole("button", { name: /^Add Espresso,/ }).click();
+  await page.getByRole("button", { name: /^Charge .* for 1 item$/ }).click();
+  const charge = page.getByRole("dialog", { name: "Charge", exact: true });
+  const method = charge.getByRole("button", { name: "BPI", exact: true });
+  await expect(method).toBeVisible();
+  await method.click();
+  await expect(method).toHaveAttribute("aria-pressed", "true");
+});
+
 test("payment methods support a searchable preset, a custom icon, and the proof setting in both modes", async ({ page }) => {
   await page.goto(process.env.POS_TEST_APP_URL ?? "http://localhost:3000");
   await page.getByRole("button", { name: "Try the demo" }).click();

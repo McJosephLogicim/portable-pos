@@ -208,6 +208,40 @@ test("a missed shift can be started and joined from another phone by members, ow
   expect(deviceIds.size).toBe(5);
 });
 
+test("checkout picks up a payment method added on another phone without reopening the till", async ({ page }) => {
+  test.skip(!process.env.POS_TEST_MOCK_AUTH, "Use a local app with test Supabase settings and POS_TEST_MOCK_AUTH=1.");
+  const initial = teamSnapshot();
+  const till = newShift("counter-phone", teamId, 1, 0, initial.menu, {
+    ...initial.business!.settings, currency: initial.business!.currency,
+  });
+  initial.shift = till;
+  initial.shifts = [till];
+  initial.onboardingComplete = true;
+  let snapshot = initial;
+  let updatedRequests = 0;
+  await mockAuth(page);
+  await page.route("**/api/pos", (route) => {
+    if (snapshot !== initial) updatedRequests++;
+    return route.fulfill({ json: snapshot });
+  });
+  await page.goto(appUrl);
+  await enterCredentials(page);
+  await page.locator("button[type=submit]").click();
+  await expect(page.getByRole("button", { name: "Account and settings" })).toBeVisible();
+  // The other phone saves a new method after this phone has loaded its open till.
+  const method = { id: "maribank", name: "MariBank", kind: "bank" as const, on: true };
+  const settings = { ...initial.business!.settings, payments: [...initial.business!.settings.payments, method] };
+  const updatedTill = { ...till, settings: { ...till.settings, payments: settings.payments } };
+  snapshot = { ...initial, business: { ...initial.business!, settings }, shift: updatedTill, shifts: [updatedTill] };
+
+  await page.getByRole("button", { name: /^Add Espresso,/ }).click();
+  await page.getByRole("button", { name: /^Charge .* for 1 item$/ }).click();
+  const charge = page.getByRole("dialog", { name: "Charge", exact: true });
+  await expect(charge.getByRole("button", { name: "MariBank", exact: true })).toBeVisible();
+  expect(updatedRequests).toBeGreaterThan(0);
+  await expect(charge.getByText("Espresso", { exact: true })).toBeVisible();
+});
+
 test("a phone opening after another phone uses the saved cash and shows the handoff", async ({ page }) => {
   test.skip(!process.env.POS_TEST_MOCK_AUTH, "Use a local app with test Supabase settings and POS_TEST_MOCK_AUTH=1.");
   const initial = teamSnapshot();

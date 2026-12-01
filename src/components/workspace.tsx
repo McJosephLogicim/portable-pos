@@ -1214,6 +1214,7 @@ export function Workspace() {
               {state.shift && !state.shift.closedAt ? (
                 <SellScreen
                   state={state} status={connection.text} online={online} pending={pending} onCart={cart}
+                  onCharge={() => { void flush(true); }}
                   onCheckout={sell} onAvailability={available} onReverse={reverse}
                   onMenu={onMenu} onMenuCategory={onMenuCategory} onSaved={setToast} onTill={() => go("shift")}
                 />
