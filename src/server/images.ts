@@ -3,9 +3,11 @@ import { getDb } from "./db";
 import { ensure } from "./errors";
 import { images, members } from "./schema";
 import { resolveAccess, type Actor } from "./team";
+import { MAX_EVIDENCE_PHOTO_BYTES, MAX_PUBLIC_PHOTO_BYTES } from "../lib/photo-limits";
 
 const types = ["image/jpeg", "image/webp", "image/png"];
-export const maxImageBytes = 400_000;
+export const maxImageBytes = MAX_PUBLIC_PHOTO_BYTES;
+export function imageByteLimit(proof: boolean) { return proof ? MAX_EVIDENCE_PHOTO_BYTES : maxImageBytes; }
 
 /**
  * Store a photo. Menu, checklist and logo photos are the owner's and are public by
@@ -14,7 +16,7 @@ export const maxImageBytes = 400_000;
  */
 export async function saveImage(actor: Actor, type: string, data: Buffer, proof = false, face = false, requestedId?: string) {
   ensure(types.includes(type), "Use a JPEG, PNG or WebP photo.", 415);
-  ensure(data.byteLength > 0 && data.byteLength <= maxImageBytes, "That photo is too large. Try again.", 413);
+  ensure(data.byteLength > 0 && data.byteLength <= imageByteLimit(proof), "That photo is too large. Try again.", 413);
   return getDb().transaction(async (tx) => {
     const access = await resolveAccess(tx, actor);
     ensure(access, "Create your business first.", 404);

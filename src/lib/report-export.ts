@@ -1,5 +1,5 @@
 import { APP_NAME, appIcons } from "./app-brand";
-import { REPORT_PAGE_HEIGHT as H, REPORT_PAGE_WIDTH as W, type ImagePages } from "./image-pages";
+import { REPORT_PAGE_HEIGHT as H, REPORT_PAGE_WIDTH as W, REPORT_EXPORT_SCALE as SCALE, type ImagePages } from "./image-pages";
 import { reportImagePages } from "./report-image";
 import { wrapReportText as wrapReceiptText } from "./report-text";
 import type { ShiftReport } from "./report";
@@ -53,12 +53,16 @@ export function receiptExportPages(
       for (const text of wrapReceiptText(`Reversed · ${sale.reason || "Sale reversed"}`, measure, 460)) rows.push({ text, muted: true });
     }
     const start = pages.length;
-    // Short receipts keep their details with the first photo. Large receipts get continuation pages.
-    if (rows.length > 8) {
-      for (let i = 0; i < rows.length; i += 25) pages.push({ sale, rows: rows.slice(i, i + 25), part: 0, parts: 0 });
-    }
+    const payment = wrapReceiptText(`Paid with ${sale.payment.name}${sale.reversedAt ? " · Reversed" : ""}`, measure, 460);
+    const top = Math.max(208, 184 + payment.length * 20);
+    const detailCapacity = Math.max(1, Math.floor((776 - top) / 22));
+    // Keep a readable photo area, and use any remaining space for receipt details.
+    const photoCapacity = Math.max(0, Math.floor((794 - top - 20 - 30 - 280) / 22));
+    const detailPages = Math.max(0, Math.ceil((rows.length - photoCapacity * sale.proofs.length) / detailCapacity));
+    for (let i = 0; i < detailPages; i++) pages.push({ sale, rows: rows.slice(i * detailCapacity, (i + 1) * detailCapacity), part: 0, parts: 0 });
+    const withPhoto = rows.slice(detailPages * detailCapacity);
     for (let photo = 0; photo < sale.proofs.length; photo++) {
-      pages.push({ sale, rows: photo === 0 && rows.length <= 8 ? rows : [], photo, part: 0, parts: 0 });
+      pages.push({ sale, rows: withPhoto.slice(photo * photoCapacity, (photo + 1) * photoCapacity), photo, part: 0, parts: 0 });
     }
     for (let i = start; i < pages.length; i++) {
       pages[i].part = i - start + 1;
@@ -127,9 +131,9 @@ export async function reportExport(
       const boothPhoto = booth[page - summary.count];
       if (boothPhoto) {
         const canvas = document.createElement("canvas");
-        canvas.width = W * 2; canvas.height = H * 2;
+        canvas.width = W * SCALE; canvas.height = H * SCALE;
         const ctx = canvas.getContext("2d")!;
-        ctx.scale(2, 2); ctx.textBaseline = "top";
+        ctx.scale(SCALE, SCALE); ctx.textBaseline = "top"; ctx.imageSmoothingQuality = "high";
         let source: string | undefined;
         const text = (value: string, x: number, y: number, size = 15, color = ink) => {
           ctx.fillStyle = color; ctx.font = `500 ${size}px ${family}`; ctx.fillText(value, x, y);
@@ -166,10 +170,11 @@ export async function reportExport(
       const { sale } = plan;
       let source: string | undefined;
       const canvas = document.createElement("canvas");
-      canvas.width = W * 2;
-      canvas.height = H * 2;
+      canvas.width = W * SCALE;
+      canvas.height = H * SCALE;
       const ctx = canvas.getContext("2d")!;
-      ctx.scale(2, 2);
+      ctx.scale(SCALE, SCALE);
+      ctx.imageSmoothingQuality = "high";
       ctx.textBaseline = "top";
       const text = (value: string, x: number, y: number, size = 15, weight = 400, color = ink, align: CanvasTextAlign = "left") => {
         ctx.font = `${weight} ${size}px ${family}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(value, x, y);

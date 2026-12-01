@@ -20,7 +20,7 @@ async function readyToOpen(page: Page) {
         state.business!.settings.checklist = []; state.business!.settings.stockItems = [];
         state.menu = state.menu.filter((item) => item.name === "Butter Croissant");
         state.bookings = [{ ...state.bookings![0], id: "booth-photo-test", place: { name: "Booth photo test" }, event: null, organizer: null,
-          startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 7200000).toISOString(),
+          startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 7200000).toISOString(),
           staff: [{ memberId: state.me!.memberId, name: state.me!.name, role: "cashier" }], rent: 0 }];
         store.put(state, "demo-register-v2");
       };
@@ -131,4 +131,36 @@ test("booth photos are optional, removable, and reject non-images", async ({ pag
   await context.setOffline(true);
   await page.getByRole("button", { name: "Open till", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Add Butter Croissant/ })).toBeVisible();
+});
+
+test("new evidence retains HD detail without enlarging small originals", async ({ page }) => {
+  await readyToOpen(page);
+  const [large, small] = await page.evaluate(() => {
+    return [3000, 200].map((width) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width; canvas.height = Math.round(width * 2 / 3);
+      const ctx = canvas.getContext("2d")!;
+      const pixels = ctx.createImageData(canvas.width, canvas.height);
+      let seed = 12345;
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        pixels.data[i] = seed & 255; pixels.data[i + 1] = (seed >>> 8) & 255; pixels.data[i + 2] = (seed >>> 16) & 255; pixels.data[i + 3] = 255;
+      }
+      ctx.putImageData(pixels, 0, 0);
+      return canvas.toDataURL("image/jpeg", 0.98).split(",")[1];
+    });
+  });
+  const photos = page.getByRole("region", { name: "Booth photos", exact: true });
+  await photos.getByLabel("Choose booth photos", { exact: true }).setInputFiles([
+    { name: "booth-hd.jpg", mimeType: "image/jpeg", buffer: Buffer.from(large, "base64") },
+    { name: "small.jpg", mimeType: "image/jpeg", buffer: Buffer.from(small, "base64") },
+  ]);
+  const hd = photos.getByRole("button", { name: "View booth photos 1", exact: true }).locator("img");
+  await expect(hd).toBeVisible();
+  expect(await hd.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([2048, 1365]);
+  const bytes = await hd.evaluate((img: HTMLImageElement) => atob(img.src.split(",")[1]).length);
+  expect(bytes).toBeGreaterThan(400_000);
+  expect(bytes).toBeLessThan(2_000_000);
+  const original = photos.getByRole("button", { name: "View booth photos 2", exact: true }).locator("img");
+  expect(await original.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(200);
 });

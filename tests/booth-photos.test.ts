@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { prepareCommandPhotos, digest } from "../src/lib/offline-command";
 import { privateCommandPhotos } from "../src/lib/booth-photos";
 import { runCommand } from "../src/server/register";
-import { saveImage, readImage, readProof } from "../src/server/images";
+import { saveImage, readImage, readProof, imageByteLimit } from "../src/server/images";
 import { loadRegister, mergeServer, queueCommand } from "../src/lib/register-store";
 import { reopenShift } from "../src/lib/reopen-shift";
 import { shiftNow } from "./schedule";
@@ -40,6 +40,13 @@ test("opening and closing booth evidence survives offline replay, reload and ret
   if (first.type !== "command") throw Error("Expected opening command");
   const before = await digest(first.request);
   const actor = { id: owner, businessId: bootstrap.business!.id };
+  const hd = Buffer.alloc(1_200_000, 1);
+  assert.equal(imageByteLimit(true), 2_000_000);
+  assert.equal(imageByteLimit(false), 400_000);
+  const hdAddress = await saveImage(actor, "image/jpeg", hd, true);
+  assert.deepEqual((await readProof(actor, hdAddress.split("/").at(-1)!))!.data, hd);
+  await assert.rejects(saveImage(actor, "image/jpeg", hd, false), { status: 413 });
+  await assert.rejects(saveImage(actor, "image/jpeg", Buffer.alloc(2_000_001), true), { status: 413 });
   for (const [id, source] of Object.entries(first.photos!)) {
     const bytes = Buffer.from(source.split(",")[1], "base64");
     const address = await saveImage(actor, "image/png", bytes, true, false, id);

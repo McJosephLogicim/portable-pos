@@ -1,0 +1,3 @@
+export const MAX_PUBLIC_PHOTO_BYTES = 400_000;
+export const MAX_EVIDENCE_PHOTO_BYTES = 2_000_000;
+export const EVIDENCE_PHOTO_EDGE = 2048;

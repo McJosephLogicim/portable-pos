@@ -6,7 +6,7 @@ import type { RegisterState } from "../src/lib/types";
 
 test.use({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-async function openReport(page: Page, { photos = 3, broken = false, stock = 0, expenses = 0, native = false } = {}) {
+async function openReport(page: Page, { photos = 3, broken = false, stock = 0, expenses = 0, native = false, short = false, receiptLines = 0, people = 0 } = {}) {
   if (!native) await page.addInitScript(() => {
     Object.defineProperty(navigator, "canShare", { value: () => false, configurable: true });
   });
@@ -16,9 +16,13 @@ async function openReport(page: Page, { photos = 3, broken = false, stock = 0, e
   const demo = demoBootstrap("report-pages");
   const item = demo.menu.find((p) => p.name === "Butter Croissant")!;
   const sale = makeSale({ id: "evidence-sale", shift: demo.shift!, sequence: 1, cart: [{ productId: item.id, quantity: 1, optionIds: [] }], tender: "cash", received: item.price, soldOut: [], createdAt: new Date().toISOString() });
+  if (receiptLines) {
+    sale.lines = Array.from({ length: receiptLines }, (_, i) => ({ ...sale.lines[0], name: `Receipt item ${i + 1}`, options: [] }));
+    sale.subtotal = sale.total = sale.received = item.price * receiptLines;
+  }
   sale.proofs = Array.from({ length: photos }, (_, i) => broken && i === photos - 1 ? "/missing-proof-export.svg" :
     "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="${i % 2 ? "#e7f2ff" : "#faf1de"}"/><text x="30" y="100" font-family="sans-serif" font-size="24">Sample photo ${i + 1}</text><text x="30" y="145" font-family="sans-serif" font-size="18">Receipt evidence</text></svg>`));
-  await page.evaluate(({ sale, stock, expenses }) => new Promise<void>((resolve, reject) => {
+  await page.evaluate(({ sale, stock, expenses, short, people }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("portable-pos-register", 1);
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -31,6 +35,18 @@ async function openReport(page: Page, { photos = 3, broken = false, stock = 0, e
         sale.shiftId = state.shift!.id;
         state.sales = [sale];
         state.pending = [];
+        if (short) {
+          state.shift!.settings.stockItems = []; state.shift!.stock = {};
+          state.shift!.openingCash = 0; state.expenses = [];
+          state.me!.name = "Short report cashier";
+          state.bookings = state.bookings!.filter((booking) => booking.id === state.shift!.bookingId).map((booking) => ({
+            ...booking, place: null, event: null, organizer: null,
+            staff: [{ memberId: state.me!.memberId, name: state.me!.name, role: "cashier" }],
+          }));
+        }
+        if (people) state.bookings = state.bookings!.map((booking) => booking.id !== state.shift!.bookingId ? booking : {
+          ...booking, staff: Array.from({ length: people }, (_, i) => ({ memberId: `person-${i}`, name: `Report teammate ${i + 1}`, role: "cashier" })),
+        });
         if (stock) {
           state.shift!.settings.stockItems = Array.from({ length: stock }, (_, i) => ({ id: `stock-${i}`, name: `Export stock ${i + 1}`, unit: "piece" }));
           state.shift!.stock = Object.fromEntries(state.shift!.settings.stockItems.map((item) => [item.id, 10]));
@@ -42,7 +58,7 @@ async function openReport(page: Page, { photos = 3, broken = false, stock = 0, e
       tx.oncomplete = () => { db.close(); resolve(); };
       tx.onabort = () => { db.close(); reject(tx.error); };
     };
-  }), { sale, stock, expenses });
+  }), { sale, stock, expenses, short, people });
   await page.reload();
   await page.getByRole("button", { name: "Till", exact: true }).click();
   await page.getByRole("button", { name: "Report so far", exact: true }).click();
@@ -53,6 +69,23 @@ async function openReport(page: Page, { photos = 3, broken = false, stock = 0, e
 
 function pageCount(sheet: ReturnType<Page["getByRole"]>) {
   return sheet.getByRole("navigation", { name: "Report pages" }).innerText().then((text) => Number(text.match(/of (\d+)/)![1]));
+}
+
+async function trackReportText(page: Page) {
+  await page.addInitScript(() => {
+    const original = CanvasRenderingContext2D.prototype.fillText;
+    const rows: { text: string; y: number }[] = [];
+    Object.assign(window, { reportTextDraws: rows });
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      if (this.canvas.width === 1620) rows.push({ text, y });
+      if (maxWidth === undefined) original.call(this, text, x, y);
+      else original.call(this, text, x, y, maxWidth);
+    };
+  });
+}
+
+function reportTextDraws(page: Page) {
+  return page.evaluate(() => (window as unknown as { reportTextDraws: { text: string; y: number }[] }).reportTextDraws);
 }
 
 async function downloadsFrom(page: Page, count: number, action: () => Promise<unknown>) {
@@ -66,8 +99,8 @@ async function downloadsFrom(page: Page, count: number, action: () => Promise<un
       expect(download.suggestedFilename()).toMatch(/page-\d+\.png$/);
       const image = await readFile((await download.path())!);
       expect(image.subarray(1, 4).toString()).toBe("PNG");
-      expect(image.readUInt32BE(16)).toBe(1080);
-      expect(image.readUInt32BE(20)).toBe(1800);
+      expect(image.readUInt32BE(16)).toBe(1620);
+      expect(image.readUInt32BE(20)).toBe(2700);
     }
     return downloads.map((download) => download.suggestedFilename());
   } finally { page.off("download", collect); }
@@ -170,15 +203,51 @@ test("overflow options retain saving one photo, copy, and the text view", async 
 });
 
 test("long stock and expense sections remain bounded pages", async ({ page }) => {
-  const sheet = await openReport(page, { photos: 0, stock: 30, expenses: 40 });
+  await trackReportText(page);
+  const sheet = await openReport(page, { photos: 0, stock: 30, expenses: 40, people: 12 });
   const count = await pageCount(sheet);
   expect(count).toBeGreaterThan(6);
   const next = sheet.getByRole("button", { name: "Next report page" });
   for (let i = 0; i < count; i++) {
     const image = sheet.locator(".report-preview img");
     await expect(image).toBeVisible();
-    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalHeight)).toBe(1800);
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalHeight)).toBe(2700);
     if (i < count - 1) await next.click();
   }
   await expect(next).toBeDisabled();
+  const rows = await reportTextDraws(page);
+  for (let i = 1; i <= 12; i++) expect(rows.some((row) => row.text === `Report teammate ${i}`)).toBe(true);
+  for (let i = 1; i <= 30; i++) expect(rows.some((row) => row.text === `Export stock ${i}`)).toBe(true);
+  for (let i = 1; i <= 40; i++) expect(rows.some((row) => row.text === `Export expense ${i}`)).toBe(true);
+  expect(rows.every((row) => row.y >= 0 && row.y < 900)).toBe(true);
+});
+
+test("a short report retains cashier, item and cash details on one HD image", async ({ page }, testInfo) => {
+  await trackReportText(page);
+  const sheet = await openReport(page, { photos: 0, short: true });
+  expect(await pageCount(sheet)).toBe(1);
+  const rows = await reportTextDraws(page);
+  for (const text of ["On shift", "Short report cashier", "Cashier", "What sold", "Butter Croissant", "Cash drawer", "Float", "Cash sales", "Expected"])
+    expect(rows.some((row) => row.text === text)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("short-report-hd.png") });
+  const exported = page.waitForEvent("download");
+  await downloadsFrom(page, 1, () => sheet.getByRole("button", { name: "Save 1 photo", exact: true }).click());
+  await (await exported).saveAs(testInfo.outputPath("short-report-hd-export.png"));
+});
+
+for (const [receiptLines, photos] of [[9, 1], [20, 2]]) test(`a ${receiptLines}-item receipt keeps full details with its ${photos} photos`, async ({ page }, testInfo) => {
+  await trackReportText(page);
+  const sheet = await openReport(page, { photos, short: true, receiptLines });
+  expect(await pageCount(sheet)).toBe(photos + 1);
+  for (let photo = 1; photo <= photos; photo++) {
+    await sheet.getByRole("button", { name: "Next report page" }).click();
+    await expect(sheet.locator(".report-preview img")).toHaveAttribute("alt", new RegExp(`Photo ${photo} of ${photos}`));
+  }
+  const rows = await reportTextDraws(page);
+  for (let i = 1; i <= receiptLines; i++) expect(rows.some((row) => row.text === `Receipt item ${i}`)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("receipt-details-hd.png") });
+  const exported: import("@playwright/test").Download[] = [];
+  page.on("download", (file) => exported.push(file));
+  await downloadsFrom(page, photos + 1, () => sheet.getByRole("button", { name: `Save ${photos + 1} photos`, exact: true }).click());
+  await exported[1].saveAs(testInfo.outputPath("receipt-details-hd-export.png"));
 });

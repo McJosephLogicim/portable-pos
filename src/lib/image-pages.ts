@@ -7,6 +7,7 @@ export interface ImagePages {
 
 export const REPORT_PAGE_WIDTH = 540;
 export const REPORT_PAGE_HEIGHT = 900;
+export const REPORT_EXPORT_SCALE = 3;
 
 export function imageFilename(name: string, page: number, total: number) {
   const stem = name.replace(/[\\/:*?"<>|]/g, "-");

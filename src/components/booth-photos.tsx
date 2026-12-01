@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Camera, X } from "lucide-react";
 import { MAX_BOOTH_PHOTOS } from "@/lib/booth-photos";
-import { blobToDataUrl, compressPhoto } from "@/lib/photo";
+import { blobToDataUrl, compressEvidencePhoto } from "@/lib/photo";
 import type { Shift } from "@/lib/types";
 import { PhotoViewer } from "./receipt";
 import { buzz, errorText, useProof } from "./ui";
@@ -49,7 +49,7 @@ export function BoothPhotos({ value, onChange, onBusyChange, disabled, title = "
     setBusy(true); onBusyChange?.(true); setError("");
     try {
       const added: string[] = [];
-      for (const file of files) added.push(await blobToDataUrl(await compressPhoto(file, 1000, 0.7)));
+      for (const file of files) added.push(await blobToDataUrl(await compressEvidencePhoto(file)));
       if (alive.current) { onChange([...value, ...added]); buzz.success(); }
     } catch (error) { if (alive.current) setError(errorText(error)); }
     finally { if (alive.current) { setBusy(false); onBusyChange?.(false); } }

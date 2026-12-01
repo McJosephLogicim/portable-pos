@@ -10,7 +10,7 @@ async function fixture(page: Page, many = false) {
     const output: { text: string; y: number; height: number }[] = [];
     Object.assign(window, { reportDraws: output });
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
-      if (this.canvas.width === 1080) output.push({ text, y, height: parseFloat(this.font.match(/([\d.]+)px/)?.[1] ?? "0") });
+      if (this.canvas.width === 1620) output.push({ text, y, height: parseFloat(this.font.match(/([\d.]+)px/)?.[1] ?? "0") });
       if (maxWidth === undefined) fill.call(this, text, x, y);
       else fill.call(this, text, x, y, maxWidth);
     };
@@ -43,7 +43,7 @@ async function fixture(page: Page, many = false) {
         state.expenses = [{ id: "rent", label: "Rent", amount: 1, source: "pocket", shiftId: state.shift!.id, createdAt: new Date().toISOString() }];
         state.bookings = state.bookings!.filter((booking) => booking.id === state.shift!.bookingId).map((booking) => ({
           ...booking, place: { name: "Needed list test" }, event: null, organizer: null,
-          startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(),
+          startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(),
         }));
         store.put(state, "demo-register-v2");
       };
@@ -65,7 +65,7 @@ async function saveEveryPage(page: Page) {
   for (const [index, file] of files.entries()) {
     expect(file.suggestedFilename()).toMatch(new RegExp(`page-${String(index + 1).padStart(4, "0")}\\.png$`));
     const bytes = await readFile((await file.path())!);
-    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1080, 1800]);
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1620, 2700]);
   }
   return total;
 }

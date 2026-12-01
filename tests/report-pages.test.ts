@@ -37,10 +37,45 @@ test("long receipts and options continue without dropping details or evidence", 
   const detailPages = pages.filter((p) => p.photo === undefined);
   assert.ok(detailPages.length > 3);
   assert.ok(detailPages.every((p) => p.rows.length <= 26));
-  const rows = detailPages.flatMap((p) => p.rows.map((r) => r.text)).join(" ");
+  const rows = pages.flatMap((p) => p.rows.map((r) => r.text)).join(" ");
   for (let i = 1; i <= 80; i++) assert.ok(rows.includes(`Menu item ${i}`));
   assert.deepEqual(pages.filter((p) => p.photo !== undefined).map((p) => p.photo), [0, 1, 2]);
   assert.ok(pages.every((p) => p.parts === pages.length));
+});
+
+test("moderate receipts keep all details beside the first photo instead of adding a page", () => {
+  const sale = fixture();
+  sale.proofs = ["photo-a"];
+  sale.lines = Array.from({ length: 9 }, (_, i) => ({ ...sale.lines[0], name: `Menu item ${i + 1}`, options: [] }));
+  const { pages } = receiptExportPages([sale], sale.shiftId, fmt, measure);
+  assert.equal(pages.length, 1);
+  assert.equal(pages[0].photo, 0);
+  assert.equal(pages[0].rows.length, 11);
+  for (let i = 1; i <= 9; i++) assert.ok(pages[0].rows.some((row) => row.text === `Menu item ${i}`));
+});
+
+test("a long receipt uses space above its photo for the final details", () => {
+  const sale = fixture();
+  sale.proofs = ["photo-a", "photo-b"];
+  sale.lines = Array.from({ length: 26 }, (_, i) => ({ ...sale.lines[0], name: `Menu item ${i + 1}`, options: [] }));
+  const { pages } = receiptExportPages([sale], sale.shiftId, fmt, measure);
+  assert.equal(pages.length, 3);
+  assert.equal(pages[0].rows.length, 25);
+  assert.equal(pages[1].photo, 0);
+  assert.equal(pages[1].rows.length, 3);
+  const rows = pages.flatMap((page) => page.rows);
+  for (let i = 1; i <= 26; i++) assert.equal(rows.filter((row) => row.text === `Menu item ${i}`).length, 1);
+});
+
+test("multiple evidence pages share receipt details before creating any detail-only pages", () => {
+  const sale = fixture();
+  sale.proofs = ["payment", "discount"];
+  sale.lines = Array.from({ length: 20 }, (_, i) => ({ ...sale.lines[0], name: `Menu item ${i + 1}`, options: [] }));
+  const { pages } = receiptExportPages([sale], sale.shiftId, fmt, measure);
+  assert.deepEqual(pages.map((page) => page.photo), [0, 1]);
+  assert.deepEqual(pages.map((page) => page.rows.length), [11, 11]);
+  const rows = pages.flatMap((page) => page.rows);
+  for (let i = 1; i <= 20; i++) assert.equal(rows.filter((row) => row.text === `Menu item ${i}`).length, 1);
 });
 
 test("10,000 sales retain every evidence photo without loading image data to plan pages", () => {

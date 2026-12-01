@@ -5,7 +5,7 @@ import { differenceText, expenseSourceLabel, floatSourceLabel, paymentAmounts, t
 import { itemInitials } from "./item-photos";
 import { round, unitText } from "./stock";
 import { leaderboardColors } from "./theme";
-import { REPORT_PAGE_HEIGHT, type ImagePages } from "./image-pages";
+import { REPORT_PAGE_HEIGHT, REPORT_EXPORT_SCALE, type ImagePages } from "./image-pages";
 import { wrapReportText } from "./report-text";
 
 type Format = (minor: number) => string;
@@ -100,6 +100,9 @@ function initials(name: string) {
  * real photos of what sold.
  */
 export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages = 0): Promise<ImagePages> {
+  const P = 16;
+  const L = G + P;
+  const R = W - G - P;
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   const family = getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
@@ -120,7 +123,6 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   const success = v("--success", "#1e9e5a");
   const px = (name: string, fallback: number) => parseFloat(v(name, "")) || fallback;
   const rLg = Math.min(px("--radius-lg", 24), 28);
-  const rMd = Math.min(px("--radius-md", 20), 24);
   const rSm = Math.min(px("--radius-sm", 14), 18);
 
   const m = document.createElement("canvas").getContext("2d")!;
@@ -159,7 +161,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   const imagesFor = new WeakMap<Ctx, Map<string, Img>>();
   // Match the item preview mask used by the app.
   const squircle = new Path2D("M50 0C91 0 100 9 100 50S91 100 50 100 0 91 0 50 9 0 50 0Z");
-  const people = r.people.slice(0, 8);
+  const people = r.people;
   const pages: { ops: ((ctx: Ctx) => void)[]; sources: Set<string>; label?: string }[] = [];
   let pageLabel: string | undefined;
   let ops: ((ctx: Ctx) => void)[] = [];
@@ -207,12 +209,22 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     sources = new Set();
     y = 88;
   }
-  function chunks<T>(rows: T[], size = 8) {
-    return Array.from({ length: Math.ceil(rows.length / size) }, (_, i) => rows.slice(i * size, (i + 1) * size));
+  /** Fill the current page before continuing a section, keeping every row at its normal size. */
+  function* sections<T>(rows: T[], heightOf: (row: T) => number, trim: number): Generator<[number, T[]]> {
+    const overhead = P * 2 + 32 + 12 - trim;
+    let start = 0, part = 0;
+    while (start < rows.length) {
+      space(overhead + heightOf(rows[start]));
+      let end = start, height = overhead;
+      while (end < rows.length && y + height + heightOf(rows[end]) <= REPORT_PAGE_HEIGHT - 80) height += heightOf(rows[end++]);
+      if (end === start) throw Error("A report row is too long to fit. Shorten its item name or unit.");
+      yield [part++, rows.slice(start, end)];
+      start = end;
+    }
   }
   /** A white card, with an optional section title and a grey note on the right. */
   const card = (h: number, draw: (ctx: Ctx, top: number) => void, title?: string, note?: string, photos: (string | undefined)[] = []) => {
-    const head = title ? 40 : 0;
+    const head = title ? 32 : 0;
     const total = P + head + h + P;
     space(total + 12);
     const t = y;
@@ -275,13 +287,13 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
       text(ctx, fit(r.name, font(16, 500), W - G * 2 - 60), G + size + 12, t + 3, font(16, 500), ink);
       text(ctx, fit(where, font(13), W - G * 2 - 60), G + size + 12, t + 25, font(13), ink2);
     });
-    y += 44 + 26;
+    y += 44 + 14;
   }
 
   /* ---------- the sentence ---------- */
   {
     const t = y;
-    const f = font(30, 500);
+    const f = font(26, 500);
     const sales = `${r.sales.count} ${r.sales.count === 1 ? "sale" : "sales"}`;
     const sellingMethods = r.methods.filter((method) => method.count);
     const only = sellingMethods.length === 1 ? ` ${sellingMethods[0].kind === "cash" ? "in cash" : `by ${sellingMethods[0].name}`}` : "";
@@ -295,17 +307,17 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
       lines.forEach((ln, i) =>
         ln.forEach((w) => {
           ctx.fillStyle = w.color;
-          ctx.fillText(w.w, G + w.x, t + i * 34);
+          ctx.fillText(w.w, G + w.x, t + i * 30);
         }),
       );
     });
-    y += lines.length * 34 + 20;
+    y += lines.length * 30 + 16;
   }
 
   /* ---------- the drawer: the one black card ---------- */
   {
     const t = y;
-    const h = 142;
+    const h = 104;
     const counted = r.cash.counted;
     const diff = r.cash.difference;
     ops.push((ctx) => {
@@ -319,19 +331,19 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
       rr(ctx, G, t, CARD, h, rLg);
       ctx.fill();
       const soft = onAccent === "#ffffff" ? "rgba(255,255,255,0.62)" : "rgba(0,0,0,0.55)";
-      text(ctx, counted !== undefined ? "Cash on hand" : "Expected in the drawer", L, t + 22, font(14), soft);
-      text(ctx, fmt(counted ?? r.cash.expected), L, t + 44, font(44, 500), onAccent);
+      text(ctx, counted !== undefined ? "Cash on hand" : "Expected in the drawer", L, t + 14, font(14), soft);
+      text(ctx, fmt(counted ?? r.cash.expected), L, t + 34, font(36, 500), onAccent);
       if (counted !== undefined && diff !== undefined) {
-        dot(ctx, L, t + 112, diff === 0 ? success : dangerDot);
+        dot(ctx, L, t + 86, diff === 0 ? success : dangerDot);
         text(
           ctx,
           diff === 0 ? `Matches the ${fmt(r.cash.expected)} expected` : `${differenceText(diff, fmt)} of the ${fmt(r.cash.expected)} expected`,
           L + 16,
-          t + 104,
+          t + 78,
           font(14),
           onAccent,
         );
-      } else text(ctx, `Float ${fmt(r.cash.float)} plus cash sales, less till expenses`, L, t + 104, font(14), soft);
+      } else text(ctx, `Float ${fmt(r.cash.float)} plus cash sales, less till expenses`, L, t + 78, font(14), soft);
     });
     y += h + 12;
   }
@@ -348,58 +360,50 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     ];
     const gap = 10;
     const tw = (CARD - gap * 2) / 3;
-    const h = 112;
+    const h = 64;
     ops.push((ctx) => {
       tiles.forEach((tile, i) => {
         const x = G + i * (tw + gap);
-        ctx.save();
-        ctx.shadowColor = "rgba(0,0,0,0.05)";
-        ctx.shadowBlur = 24;
-        ctx.shadowOffsetY = 8;
-        ctx.fillStyle = surface;
-        rr(ctx, x, t, tw, h, rMd);
-        ctx.fill();
-        ctx.restore();
-        text(ctx, tile.label, x + 16, t + 18, font(13), ink2);
-        const vf = font(24, 500);
-        let size = 24;
+        text(ctx, tile.label, x, t, font(13), ink2);
+        const vf = font(22, 500);
+        let size = 22;
         while (size > 15 && width(tile.value, font(size, 500)) > tw - 32) size--;
-        text(ctx, tile.value, x + 16, t + 42, size === 24 ? vf : font(size, 500), tile.label === "Expenses" ? danger : ink);
-        text(ctx, fit(tile.note, font(12.5), tw - 32), x + 16, t + 80, font(12.5), ink3);
+        text(ctx, tile.value, x, t + 20, size === 22 ? vf : font(size, 500), tile.label === "Expenses" ? danger : ink);
+        text(ctx, fit(tile.note, font(12.5), tw - 16), x, t + 48, font(12.5), ink3);
       });
     });
     y += h + 12;
   }
 
   /* ---------- who worked ---------- */
-  if (people.length) {
-    const row = 52;
-    card(people.length * row - 8, (ctx, top) => {
-      people.forEach((p, i) => {
+  for (const [part, group] of sections(people, () => 44, 8)) {
+    const row = 44;
+    card(group.length * row - 8, (ctx, top) => {
+      group.forEach((p, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 8);
-        avatar(ctx, p, imagesFor.get(ctx)?.get(r.faces[p]) ?? null, L, ty, 36);
+        avatar(ctx, p, imagesFor.get(ctx)?.get(r.faces[p]) ?? null, L, ty, 32);
         const role = r.roles[p];
         text(ctx, fit(p, font(15, 500), R - L - 52), L + 50, role ? ty : ty + 9, font(15, 500), ink);
         if (role) text(ctx, role, L + 50, ty + 20, font(13.5), ink2);
       });
-    }, "On shift", r.place ? undefined : r.hours, people.map((p) => r.faces[p]));
+    }, part ? "On shift · continued" : "On shift", r.place ? undefined : r.hours, group.map((p) => r.faces[p]));
   }
 
   /* ---------- what sold ---------- */
-  for (const [part, group] of chunks(sold).entries()) {
-    const row = 72;
+  for (const [part, group] of sections(sold, () => 64, 12)) {
+    const row = 64;
     card(group.length * row - 12, (ctx, top) => {
       group.forEach((s, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 12);
-        const size = 56;
+        const size = 48;
         itemPreview(ctx, s, L, ty, size);
         const money = fmt(s.revenue);
         const mw = width(money, font(15, 500));
-        text(ctx, fit(s.name, font(15, 500), R - L - size - 30 - mw), L + size + 14, ty + 10, font(15, 500), ink);
-        text(ctx, `${round(s.quantity)} sold`, L + size + 14, ty + 32, font(13.5), ink2);
-        text(ctx, money, R, ty + 10, font(15, 500), ink, "right");
+        text(ctx, fit(s.name, font(15, 500), R - L - size - 30 - mw), L + size + 14, ty + 6, font(15, 500), ink);
+        text(ctx, `${round(s.quantity)} sold`, L + size + 14, ty + 28, font(13.5), ink2);
+        text(ctx, money, R, ty + 6, font(15, 500), ink, "right");
       });
     }, part ? "What sold · continued" : "What sold", part ? undefined : `${r.sold.reduce((n, s) => n + s.quantity, 0)} items`, group.map((s) => s.image));
   }
@@ -409,7 +413,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   if (r.methods.length > 1 || r.methods.some((method) => method.expenses)) {
     const row = 74;
     const total = r.methods.reduce((n, x) => n + x.amount, 0) || 1;
-    for (const [part, group] of chunks(r.methods).entries()) card(group.length * row - 10, (ctx, top) => {
+    for (const [part, group] of sections(r.methods, () => row, 10)) card(group.length * row - 10, (ctx, top) => {
       group.forEach((x, i) => {
         const ty = top + i * row;
         const count = `${x.count} ${x.count === 1 ? "sale" : "sales"}`;
@@ -429,7 +433,8 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   }
 
   /* ---------- stock ---------- */
-  for (const [part, group] of chunks(r.stock).entries()) {
+  const stockRowHeight = (s: ShiftReport["stock"][number]) => s.counted !== undefined && round(s.counted - s.expected) ? 70 : 52;
+  for (const [part, group] of sections(r.stock, stockRowHeight, 10)) {
     const rows = group.map((s) => {
       const left = s.counted ?? s.expected;
       const off = s.counted !== undefined ? round(s.counted - s.expected) : 0;
@@ -443,7 +448,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
         itemPreview(ctx, s, L, ty, 34);
         text(ctx, fit(s.name, font(15, 500), 196), start, ty, font(15, 500), ink);
         text(ctx, `${unitText(left, s.unit)} left`, R, ty + 1, font(14), ink2, "right");
-        bar(ctx, start, ty + 28, R - start, s.start ? left / s.start : 0);
+        text(ctx, `Opened ${round(s.start)} · Used ${round(s.used)}`, start, ty + 23, font(12.5), ink2);
         if (off) {
           dot(ctx, start, ty + 48, dangerDot);
           text(
@@ -471,7 +476,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     ];
     const coins = countRows(r.cash.count).map((c) => `${fmt(c.value)} × ${c.qty}`).join("   ");
     const coinLines = coins ? wrap([{ text: coins, color: ink2 }], font(13.5), R - L) : [];
-    const row = 38;
+    const row = 32;
     card(steps.length * row - 12 + (coinLines.length ? 18 + coinLines.length * 20 : 0), (ctx, top) => {
       steps.forEach((s, i) => {
         const ty = top + i * row;
@@ -493,7 +498,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
 
   if (r.floatAdditions?.length) {
     const row = 58;
-    for (const [part, additions] of chunks(r.floatAdditions).entries()) card(additions.length * row - 14, (ctx, top) => {
+    for (const [part, additions] of sections(r.floatAdditions, () => row, 14)) card(additions.length * row - 14, (ctx, top) => {
       additions.forEach((entry, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 14);
@@ -508,7 +513,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   /* ---------- expenses ---------- */
   if (r.expenses.length) {
     const row = 58;
-    for (const [part, expenses] of chunks(r.expenses).entries()) card(expenses.length * row - 14, (ctx, top) => {
+    for (const [part, expenses] of sections(r.expenses, () => row, 14)) card(expenses.length * row - 14, (ctx, top) => {
       expenses.forEach((e, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 14);
@@ -523,7 +528,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   /* ---------- pay back ---------- */
   if (r.payBack.length) {
     const row = 52;
-    for (const [part, group] of chunks(r.payBack).entries()) card(group.length * row - 8, (ctx, top) => {
+    for (const [part, group] of sections(r.payBack, () => row, 8)) card(group.length * row - 8, (ctx, top) => {
       group.forEach((p, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 8);
@@ -558,11 +563,8 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
         return { amount, lines, height: Math.max(44, lines.length * 22 + 18) };
       });
       // Plan bounded cards before drawing, so every name and quantity survives long lists.
-      let start = 0;
-      while (start < rows.length) {
-        let end = start, height = 0;
-        while (end < rows.length && height + rows[end].height <= 580) height += rows[end++].height;
-        const block = rows.slice(start, end);
+      for (const [part, block] of sections(rows, (row) => row.height, 14)) {
+        const height = block.reduce((sum, row) => sum + row.height, 0);
         card(height - 14, (ctx, top) => {
           let ty = top;
           for (const row of block) {
@@ -570,8 +572,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
             text(ctx, row.amount, R, ty + 1, font(15), ink2, "right");
             ty += row.height;
           }
-        }, fit(start ? `${group} · continued` : group, font(18, 500), CARD - P * 2));
-        start = end;
+        }, fit(part ? `${group} · continued` : group, font(18, 500), CARD - P * 2));
       }
     }
     pages.push({ ops, sources, label: pageLabel });
@@ -586,10 +587,11 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
       const photos = await Promise.all([...plan.sources].map(async (src) => [src, await loadImage(src)] as const));
       signal?.throwIfAborted();
       const c = document.createElement("canvas");
-      c.width = W * 2;
-      c.height = REPORT_PAGE_HEIGHT * 2;
+      c.width = W * REPORT_EXPORT_SCALE;
+      c.height = REPORT_PAGE_HEIGHT * REPORT_EXPORT_SCALE;
       const ctx = c.getContext("2d")!;
-      ctx.scale(2, 2);
+      ctx.scale(REPORT_EXPORT_SCALE, REPORT_EXPORT_SCALE);
+      ctx.imageSmoothingQuality = "high";
       imagesFor.set(ctx, new Map(photos));
       ctx.fillStyle = canvasBg;
       ctx.fillRect(0, 0, W, REPORT_PAGE_HEIGHT);

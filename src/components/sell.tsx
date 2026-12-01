@@ -29,7 +29,7 @@ import { ItemPreview, ReceiptItemPreviews } from "./item-preview";
 import { PaymentMethodIcon } from "./payment-method-icon";
 import { ItemSheet } from "./menu-settings";
 import { MultiSelect } from "./multi-select";
-import { blobToDataUrl, compressPhoto } from "@/lib/photo";
+import { blobToDataUrl, compressEvidencePhoto } from "@/lib/photo";
 import { currencyDigits, isSimpleMode } from "@/lib/settings";
 import { ReceiptSheet, receiptNumber } from "./receipt";
 import { Popo } from "./popo";
@@ -423,7 +423,7 @@ function ProofShot({
           setBusy(true);
           setError("");
           try {
-            onChange(await blobToDataUrl(await compressPhoto(file, 1000, 0.7)));
+            onChange(await blobToDataUrl(await compressEvidencePhoto(file)));
             buzz.success();
           } catch (err) {
             setError(errorText(err));
