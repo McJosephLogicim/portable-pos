@@ -127,6 +127,20 @@
       "when": 1796105028225,
       "tag": "0017_cash_float_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796133591095,
+      "tag": "0018_booth_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796134591610,
+      "tag": "0019_closing_needs",
+      "breakpoints": true
     }
   ]
 }

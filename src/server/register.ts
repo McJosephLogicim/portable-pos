@@ -1,11 +1,13 @@
 import { readOfflineCommand } from "./offline-command";
+import { checkClosingNeeds } from "../lib/closing-needs";
+import { reopenShift, reopenShiftProblem } from "../lib/reopen-shift";
 import { commandBase, digest } from "../lib/offline-command";
 import { isDeepStrictEqual } from "node:util";
 import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { adjustTillCount } from "../lib/till-counts";
 import { checkCount } from "../lib/cash";
 import { changeMenuCategories, menuCategoryNames } from "../lib/menu-categories";
-import { changeMenuItem, checkClosing, checkOpening, mergeLeftovers, openingStockModel, setShiftStock, updateShiftMenu } from "../lib/domain";
+import { changeMenuItem, checkClosing, checkOpening, mergeLeftovers, openingStockModel, rentExpenseProblem, setShiftStock, updateShiftMenu } from "../lib/domain";
 import {
   currencyDigits,
   defaultSettings,
@@ -21,12 +23,20 @@ import { parseCommand, readTill, validateMenu } from "./input";
 import { sendInvitationEmail } from "./invitation-email";
 import { hashPin, verifyPin } from "./pin";
 import { bookings, businesses, completedOnboarding, expenses, images, members, offlineCommands, sales, shifts, syncedEvents } from "./schema";
-import { activeTill, presentSale, presentShift, snapshot as baseSnapshot, tillBooking } from "./snapshot";
+import { activeTill, presentExpense, presentSale, presentShift, snapshot as baseSnapshot, tillBooking } from "./snapshot";
 import { applyEvents, claimRegisterEvent, closingFigures } from "./sync";
 import { acceptInvite, listBusinesses, presentBooking, presentMe, resolveAccess, runPlan, type Actor } from "./team";
 
 const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", ...ownerPlanActions];
-const pinActions = ["reverse", "close", ...ownerActions];
+const pinActions = ["reverse", "close", "reopen", ...ownerActions];
+
+async function checkBoothPhotos(tx: Transaction, businessId: string, photos: string[] = []) {
+  if (!photos.length) return;
+  const ids = [...new Set(photos.map((url) => url.slice("/api/proofs/".length)))];
+  const found = await tx.select({ id: images.id }).from(images)
+    .where(and(inArray(images.id, ids), eq(images.businessId, businessId), eq(images.private, true)));
+  ensure(found.length === ids.length, "A booth photo is unavailable. Add it again.", 400);
+}
 
 async function deleteBusiness(tx: Transaction, businessId: string) {
   const [open] = await tx.select({ id: shifts.id }).from(shifts)
@@ -396,7 +406,7 @@ export async function runCommand(
             isNotNull(shifts.closedAt),
           ))
           .limit(1);
-        ensure(!closed, "This shift already closed. Add a new one on Shifts.", 409);
+        ensure(!closed, "This shift already closed. Open its details on Shifts.", 409);
         const problem = startProblem(booking, business.timeZone);
         ensure(!problem, problem ?? "", 409);
         const [last] = await tx
@@ -407,12 +417,14 @@ export async function runCommand(
           .limit(1);
         const { mode: _mode, menuCategories: _categories, ...checkoutSettings } = withoutStockCosts(settings);
         // A relinked legacy till can already own the preferred id for this booking.
+        await checkBoothPhotos(tx, business.id, cmd.openingPhotos);
         const [used] = await tx.select({ id: shifts.id }).from(shifts).where(eq(shifts.id, bookingId));
         ensure(!offline || !used, "This shift was relinked. Open its current till before syncing new records.", 409);
         const [opened] = await tx.insert(shifts).values({
           id: used ? undefined : bookingId,
           stock: stock && Object.keys(stock).length ? stock : null,
           openingCount: openingCount ?? null,
+          openingPhotos: cmd.openingPhotos ?? null,
           openedBy: me.name || null,
           tillDevices: { [member.id]: [cmd.deviceId] },
           bookingId,
@@ -551,6 +563,29 @@ export async function runCommand(
           .set({ reason: cmd.reason, reversedAt: new Date().toISOString() })
           .where(eq(sales.id, sale.id));
       }
+    } else if (cmd.action === "reopen") {
+      const [shift] = await tx.select().from(shifts)
+        .where(and(eq(shifts.id, cmd.shiftId), eq(shifts.businessId, business.id)));
+      ensure(shift, "That shift isn't on this account anymore.", 404);
+      const [booking] = shift.bookingId ? await tx.select().from(bookings)
+        .where(and(eq(bookings.id, shift.bookingId), eq(bookings.businessId, business.id))) : [];
+      ensure(booking, "Restore this shift's schedule before reopening its till.", 409);
+      ensure(me.owner || isOnShift(booking, member.id), "Only the shift's staff or a business owner can reopen its till.", 403);
+      const mine = await tillShift();
+      ensure(!mine || mine.id === shift.id, "Close the current shift on this phone before reopening another.", 409);
+      if (shift.closedAt) {
+        ensure(new Date(shift.closedAt).toISOString() === cmd.closedAt,
+          "This shift was closed again. Open its latest details before reopening.", 409);
+        const present = presentShift(shift, business.currency);
+        const problem = reopenShiftProblem(present, business, booking);
+        ensure(!problem, problem ?? "", 409);
+        const reopened = reopenShift(present);
+        await tx.update(shifts).set({
+          closedAt: null, countedCash: null, difference: null, closingCount: null, closingPhotos: null, closingNeeds: null,
+          closingStock: null, usedStock: null, leftStock: null, stockSets: reopened.stockSets ?? null,
+        }).where(eq(shifts.id, shift.id));
+      }
+      view.till = shift.id;
     } else if (cmd.action === "close") {
       const [shift] = await tx
         .select()
@@ -563,15 +598,20 @@ export async function runCommand(
         ensure(me.owner || await activeTill(tx, [shift], { till: shift.id, deviceId: cmd.deviceId }, { id: member.id, primaryOwner }),
           "Only the shift’s staff or a business owner can close its till.", 403);
         ensure(await tillBooking(tx, shift), "Link this till to a shift before closing.", 409);
+        const spent = await tx.select().from(expenses).where(eq(expenses.shiftId, shift.id));
+        const rentProblem = rentExpenseProblem(shift.id, spent.map(presentExpense));
+        ensure(!rentProblem, rentProblem || "", 409);
         // Sales still on other authorized phones are added when they sync.
         const present = presentShift(shift, business.currency);
-        let closingStock, closingCount;
+        let closingStock, closingCount, closingNeeds;
         try {
           closingStock = checkClosing(present, cmd.closingStock);
           closingCount = checkCount(cmd.closingCount, cmd.countedCash);
+          closingNeeds = checkClosingNeeds(present, business.settings?.stockItems, cmd.closingNeeds);
         } catch (error) {
           ensure(false, (error as Error).message);
         }
+        await checkBoothPhotos(tx, business.id, cmd.closingPhotos);
         await tx
           .update(shifts)
           .set({
@@ -579,6 +619,8 @@ export async function runCommand(
             countedCash: cmd.countedCash,
             closingStock: closingStock ?? null,
             closingCount: closingCount ?? null,
+            closingPhotos: cmd.closingPhotos ?? null,
+            closingNeeds: closingNeeds?.length ? closingNeeds : null,
             ...(await closingFigures(tx, { ...present, closingStock }, cmd.countedCash)),
           })
           .where(eq(shifts.id, shift.id));

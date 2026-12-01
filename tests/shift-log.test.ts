@@ -11,7 +11,7 @@ import type { Booking, Business, Expense, Product, RegisterState, Shift } from "
 import { defaultSettings } from "../src/lib/settings";
 import { upcomingBookings } from "../src/lib/team";
 import { runCommand } from "../src/server/register";
-import { shiftNow } from "./schedule";
+import { logRent, shiftNow } from "./schedule";
 
 const fmt = (n: number) => "₱" + (n / 100).toLocaleString("en");
 
@@ -218,8 +218,10 @@ test("opening carries only the previous shift's closing counts, including till-o
   });
   const open = async (stock?: Record<string, number>) =>
     (await cmd({ action: "open", till: null, bookingId: await shiftNow(cmd, pin), openingCash: 0, stock })).shift!;
-  const close = (shift: Shift, closingStock: Record<string, number>) =>
-    cmd({ action: "close", shiftId: shift.id, till: shift.id, countedCash: 0, closingStock });
+  const close = async (shift: Shift, closingStock: Record<string, number>) => {
+    await logRent(cmd, shift.id, deviceId);
+    return cmd({ action: "close", shiftId: shift.id, till: shift.id, countedCash: 0, closingStock });
+  };
   const first = await open({ tea: 5, ice: 8 });
   const eventId = randomUUID();
   await cmd({ action: "sync", till: first.id, events: [{
@@ -362,6 +364,7 @@ test("a closed scheduled shift cannot be started again in the demo", () => {
   booking.staff = [{ memberId: initial.me!.memberId, name: initial.me!.name, role: "cashier" }];
   const open = { action: "open" as const, openingCash: 0, stock: {}, checked: [], bookingId: booking.id };
   const opened = { ...state, ...demoAction(state, open) };
+  opened.expenses = [{ id: randomUUID(), shiftId: opened.shift!.id, createdAt: opened.shift!.openedAt, label: "Rent", amount: 1, source: "pocket" }];
   const closed = { ...opened, ...demoAction(opened, { action: "close", countedCash: 0, pin: DEMO_PIN }) };
   assert.deepEqual(upcomingBookings(state).map((b) => b.id), [booking.id]);
   assert.deepEqual(upcomingBookings(closed), []);
@@ -402,7 +405,7 @@ test(
     await assert.rejects(open(await at(2, 6)), /opens from/);
     // Half an hour early is fine.
     const soon = await at(0.4, 5);
-    const expense = { id: randomUUID(), createdAt: new Date().toISOString(), label: "Opening supplies", amount: 2000, source: "till" };
+    const expense = { id: randomUUID(), createdAt: new Date().toISOString(), label: "Rent", amount: 2000, source: "till" };
     const opening = { action: "open", deviceId, openingCash: 10000, bookingId: soon, expenses: [expense] };
     const first = await cmd(opening);
     assert.equal(first.shift!.bookingId, soon);
@@ -421,7 +424,7 @@ test(
     // for an old Start request sent by another phone.
     await assert.rejects(
       cmd({ action: "open", deviceId: randomUUID(), openingCash: 0, bookingId: soon }),
-      { status: 409, message: "This shift already closed. Add a new one on Shifts." },
+      { status: 409, message: "This shift already closed. Open its details on Shifts." },
     );
     const after = await cmd({ action: "bootstrap" });
     assert.equal(after.shift, null);
@@ -430,12 +433,14 @@ test(
     const next = await open(other);
     assert.equal(next.shift!.number, 2);
     assert.equal(next.shift!.bookingId, other);
+    await logRent(cmd, next.shift!.id, deviceId);
     await cmd({ action: "close", shiftId: next.shift!.id, countedCash: 0, deviceId, pin });
     const missed = await at(-70 * 24, -70 * 24 + 6);
     assert.ok((await cmd({ action: "bootstrap" })).bookings?.some((booking) => booking.id === missed));
     const late = await open(missed);
     assert.equal(late.shift!.bookingId, missed);
     assert.ok(late.shift!.openedAt > late.bookings!.find((booking) => booking.id === missed)!.endsAt);
+    await logRent(cmd, late.shift!.id, deviceId);
     const lateClosed = await cmd({ action: "close", shiftId: late.shift!.id, countedCash: 0, deviceId, pin });
     assert.equal(lateClosed.bookings!.find((booking) => booking.id === missed)!.tillClosed, true);
     await assert.rejects(open(missed), /already closed/);

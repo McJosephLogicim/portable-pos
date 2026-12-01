@@ -2,6 +2,7 @@ import type { Booking, Business, Organizer, Product } from "./types";
 import { withoutMenuCosts, withoutStockCosts } from "./stock";
 import type { OwnerAction } from "./demo";
 import { planActions } from "./team";
+import { privateCommandPhotos } from "./booth-photos";
 
 export type LocalAction = OwnerAction | (Omit<Extract<OwnerAction, { action: "setup" }>, "action"> & { action: "createBusiness" }) | { action: "joinTill"; shiftId: string };
 export const offlineActions: readonly string[] = [
@@ -52,15 +53,16 @@ export function commandLabel(request: OfflineRequest) {
 // Generate the same immutable URL when another offline edit reuses a saved photo.
 export async function prepareCommandPhotos(value: unknown, scope: string) {
   const json = JSON.stringify(value);
+  const proof = privateCommandPhotos((value as { action?: unknown } | null)?.action);
   const photos: Record<string, string> = {};
   const urls = new Map<string, string>();
   for (const match of json.matchAll(/"(data:image\/(?:webp|png|jpeg);base64,[A-Za-z0-9+/=]+)"/g)) {
     const photo = match[1];
     if (urls.has(photo)) continue;
-    const hash = await digest([scope, photo]);
+    const hash = await digest(proof ? [scope, "proof", photo] : [scope, photo]);
     const id = [hash.slice(0, 8), hash.slice(8, 12), "4" + hash.slice(13, 16), "a" + hash.slice(17, 20), hash.slice(20, 32)].join("-");
     photos[id] = photo;
-    urls.set(photo, "/api/images/" + id);
+    urls.set(photo, (proof ? "/api/proofs/" : "/api/images/") + id);
   }
   return { value: JSON.parse(json, (_, v) => urls.get(v) ?? v), photos };
 }
@@ -75,7 +77,13 @@ export function commandBase(action: string, business: Business, menu: Product[],
     case "menu": return menu;
     case "settings": return [business.name, business.currency, business.timeZone, business.settings];
     case "organizers": return organizers;
-    case "open": return [business.currency, withoutMenuCosts(menu), withoutStockCosts(business.settings)];
+    case "open": {
+      const { stockItems, ...settings } = withoutStockCosts(business.settings);
+      // Display labels must not change the signature of opening commands already saved offline.
+      return [business.currency, withoutMenuCosts(menu), { ...settings,
+        ...(stockItems ? { stockItems: stockItems.map(({ group: _group, ...item }) => item) } : {}),
+      }];
+    }
     case "booking":
     case "deleteBooking": {
       if (!booking) return null;

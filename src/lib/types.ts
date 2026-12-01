@@ -108,6 +108,8 @@ export interface StockItem {
   name: string;
   /** piece, pack, kg… */
   unit: string;
+  /** Safe category label retained on till snapshots after recipe/cost details are removed. */
+  group?: string;
   /** Added on the till, outside the business catalog. */
   tillOnly?: true;
   /**
@@ -192,6 +194,16 @@ export interface Business {
   timeZone: string;
   settings: Settings;
 }
+export interface ClosingNeedInput {
+  stockId: string;
+  amount: number;
+}
+/** Item details captured at closing so the list survives catalog edits. */
+export interface ClosingNeed extends ClosingNeedInput {
+  name: string;
+  unit: string;
+  group: string;
+}
 export interface Shift {
   soldOut?: string[];
   id: string;
@@ -221,6 +233,10 @@ export interface Shift {
   openingCount?: Record<string, number>;
   /** Coins and bills counted at closing, the same way. */
   closingCount?: Record<string, number>;
+  /** Private photos of the booth when the till opened and closed. */
+  openingPhotos?: string[];
+  closingPhotos?: string[];
+  closingNeeds?: ClosingNeed[];
   /** How much of each stock item the shift's sales used, saved at closing. */
   usedStock?: Record<string, number>;
   /** What each stock item had left when the shift closed: the count, or what the sales left. */

@@ -1,3 +1,4 @@
+import { logRentInSheet } from "./expense";
 import { expect, test, type Page } from "@playwright/test";
 import { popoLoading } from "../src/lib/app-brand";
 import { demoBootstrap, newShift } from "../src/lib/demo";
@@ -316,6 +317,7 @@ test("an owner can close a stranded till linked to a shift without joining it", 
   const till = { ...newShift("other-phone", initial.business!.id, 8, 1000, initial.menu, {
     currency: "PHP", payments: initial.business!.settings.payments, discounts: [], receiptNote: "",
   }), bookingId: initial.bookings![0].id };
+  initial.expenses = [{ id: "rent", shiftId: till.id, createdAt: till.openedAt, label: "Rent", amount: 100, source: "pocket" }];
   await mockAuth(page);
   await page.route("**/api/pos", async (route) => {
     const command = route.request().postDataJSON();
@@ -1302,12 +1304,13 @@ test("offline till opening, menu, float, settings and closing survive reload and
   await page.getByRole("button", { name: "Count drawer and close" }).click();
   const close = page.getByRole("dialog", { name: "Close shift" });
   await close.getByRole("button", { name: "Type the total" }).click();
+  await logRentInSheet(page, close);
   await close.getByRole("textbox", { name: "Cash on hand" }).fill("100");
   await close.getByRole("button", { name: "Close shift and see report" }).click();
   await expect(close).toBeHidden();
   await page.reload();
   const waiting = page.getByRole("region", { name: "Register sync" });
-  await expect(waiting).toContainText("5 register changes");
+  await expect(waiting).toContainText("6 register changes");
   await page.getByRole("button", { name: "Recipes", exact: true }).click();
   await page.getByRole("button", { name: /^Menu items/ }).click();
   await expect(page.getByRole("button", { name: /Ginger tea/ }).first()).toBeVisible();

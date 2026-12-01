@@ -1,3 +1,4 @@
+import { logRentInSheet } from "./expense";
 import { expect, test, type Page } from "@playwright/test";
 import { PRACTICE } from "../src/lib/demo";
 import type { RegisterState } from "../src/lib/types";
@@ -57,6 +58,7 @@ test("onboarding saves the real setup, keeps till practice local, and completes 
   await page.getByRole("dialog", { name: "Add till to this shift?" }).getByRole("button", { name: "Add till" }).click();
   await page.getByRole("button", { name: "Count and close" }).click();
   const close = page.getByRole("dialog", { name: "Close shift" });
+  await logRentInSheet(page, close);
   await close.getByRole("button", { name: "Type the total" }).click();
   await close.getByRole("textbox", { name: "Cash on hand" }).fill("170");
   await close.getByRole("button", { name: "Close shift and see report" }).click();

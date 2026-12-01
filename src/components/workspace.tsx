@@ -46,6 +46,7 @@ import { demoAction, demoBootstrap, DEMO, type Opening, type OwnerAction } from 
 import { prepareOffline } from "@/lib/service-worker";
 import { LoginExpired, loginDeadline } from "@/lib/login-session";
 import { commandBase, digest, exitsRegister } from "@/lib/offline-command";
+import { privateCommandPhotos } from "@/lib/booth-photos";
 import { isOnShift } from "@/lib/team";
 import type { MenuCategoryChange } from "@/lib/menu-categories";
 import type { BookingRecordKind, BookingRecords, CartLine, ExpenseInput, RegisterResponse, RegisterState, Tender } from "@/lib/types";
@@ -184,8 +185,12 @@ async function syncRegister(
         if (first.failure) throw Error(first.failure);
         let data: RegisterResponse;
         try {
-          for (const [id, photo] of Object.entries(first.photos ?? {}))
-            await uploadImage(accountBusiness, dataUrlToBlob(photo), false, first.request.command.action === "profile", id);
+          for (const [id, photo] of Object.entries(first.photos ?? {})) {
+            const proof = privateCommandPhotos(first.request.command.action);
+            const blob = dataUrlToBlob(photo);
+            const address = await uploadImage(accountBusiness, blob, proof, first.request.command.action === "profile", id);
+            if (proof) await saveDownload(key, current.business!.id, address, blob);
+          }
           data = await api(accountBusiness, { action: "offlineCommand", request: first.request, approval: first.approval });
         } catch (error) {
           if (error instanceof RequestFailure && [400, 403, 404, 409, 413, 415, 422].includes(error.status))
@@ -711,13 +716,15 @@ export function Workspace() {
 
   async function owner(input: OwnerAction) {
     if (!key) throw Error("Register unavailable.");
+    if (input.action === "reopen" && key !== DEMO && (!navigator.onLine || syncError?.unreachable))
+      throw Error("Connect and sync this register before reopening a shift.");
     if (input.action === "adjustTill" && input.change.kind === "stock") {
       const change = input.change;
       await locked("write-" + key, async () => show(key, await saveStockCount(key, input.shiftId, input.requestId, change)));
       void flush();
       return;
     }
-    if (!navigator.onLine || syncError?.unreachable || JSON.stringify(input).includes('"data:image/') || (state?.pending.some((e) => e.type === "command") && input.action !== "reverse")) {
+    if (input.action !== "reopen" && (!navigator.onLine || syncError?.unreachable || JSON.stringify(input).includes('"data:image/') || (state?.pending.some((e) => e.type === "command") && input.action !== "reverse"))) {
       await locked("write-" + key, () => locked("sync-" + key, async () => {
         const { state: next, deletedRecord } = await queueCommand(key, input);
         if (input.action === "close") closingHere.current = true;
@@ -731,7 +738,7 @@ export function Workspace() {
       void flush();
       return;
     }
-    if (input.action === "open" && !(await prepareOffline()))
+    if ((input.action === "open" || input.action === "reopen") && !(await prepareOffline()))
       throw Error(
         "Could not prepare offline storage. Reload while online and try again.",
       );
@@ -740,6 +747,8 @@ export function Workspace() {
       await syncRegister(key);
       return locked("sync-" + key, async () => {
         const s = await loadRegister(key);
+        if (input.action === "reopen" && s.pending.length)
+          throw Error("Sync the saved changes on this phone before reopening a shift.");
         if (exitsBusiness) {
           if (s.business?.id !== input.businessId) throw Error("This business is no longer open.");
           if (s.cart.length)

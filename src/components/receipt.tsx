@@ -1,18 +1,70 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CloudOff } from "lucide-react";
+import { ChevronLeft, ChevronRight, CloudOff } from "lucide-react";
 import type { Business, Sale, Shift } from "@/lib/types";
 import { ItemPreview } from "./item-preview";
 import { errorText, Money, Sheet, useProof, usePin } from "./ui";
 import { blocked } from "@/lib/reject";
 import { PaymentMethodIcon } from "./payment-method-icon";
+import styles from "./receipt.module.css";
+
+type ReceiptPhoto = { src: string; alt: string };
+
+export function PhotoViewer({ photos, initialIndex, title, onClose }: {
+  photos: ReceiptPhoto[];
+  initialIndex: number;
+  title: string;
+  onClose: () => void;
+}) {
+  const [index, setIndex] = useState(initialIndex);
+  const [failed, setFailed] = useState<string>();
+  const photo = photos[index];
+  useEffect(() => {
+    function navigate(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        setIndex((current) => Math.max(0, current - 1));
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        setIndex((current) => Math.min(photos.length - 1, current + 1));
+      }
+    }
+    window.addEventListener("keydown", navigate);
+    return () => window.removeEventListener("keydown", navigate);
+  }, [photos.length]);
+  return (
+    <Sheet title={title} onClose={onClose} className={styles.viewer}>
+      <div className={styles.gallery}>
+        {failed === photo.src ? (
+          <p role="status">Photo not available</p>
+        ) : (
+          <img key={photo.src} src={photo.src} alt={photo.alt} draggable={false} onError={() => setFailed(photo.src)} />
+        )}
+        {index > 0 && (
+          <button type="button" className={`${styles.arrow} ${styles.previous}`} aria-label="Previous photo" onClick={() => setIndex(index - 1)}>
+            <ChevronLeft size={26} aria-hidden="true" />
+          </button>
+        )}
+        {index < photos.length - 1 && (
+          <button type="button" className={`${styles.arrow} ${styles.next}`} aria-label="Next photo" onClick={() => setIndex(index + 1)}>
+            <ChevronRight size={26} aria-hidden="true" />
+          </button>
+        )}
+        <p className={styles.caption} role="status" aria-live="polite" aria-atomic="true">
+          {photo.alt}{photos.length > 1 && ` · ${index + 1} of ${photos.length}`}
+        </p>
+      </div>
+    </Sheet>
+  );
+}
 
 /** Proof photos kept with a sale. Only people on the business can load them. */
 function Proofs({ urls }: { urls: string[] }) {
   const load = useProof();
   const [shown, setShown] = useState<(string | null)[]>([]);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
     const made: string[] = [];
@@ -31,13 +83,14 @@ function Proofs({ urls }: { urls: string[] }) {
       made.forEach((u) => URL.revokeObjectURL(u));
     };
   }, [urls, load]);
+  const photos = shown.flatMap((src, i) => src ? [{ src, alt: "Proof photo " + (i + 1) }] : []);
   return (
     <div className="stack gap-10">
       <p className="group-title">Proof photos</p>
-      <div className="proof-row">
+      <div className={`proof-row ${styles.proofs}`}>
         {urls.map((u, i) =>
           shown[i] ? (
-            <button key={u} type="button" className="proof-thumb" onClick={() => setOpen(shown[i])}>
+            <button key={u} type="button" className="proof-thumb" aria-haspopup="dialog" onClick={() => setOpen(shown.slice(0, i).filter(Boolean).length)}>
               <img src={shown[i]!} alt={"Proof photo " + (i + 1)} />
             </button>
           ) : (
@@ -47,10 +100,8 @@ function Proofs({ urls }: { urls: string[] }) {
           ),
         )}
       </div>
-      {open && (
-        <Sheet title="Proof photo" onClose={() => setOpen(null)}>
-          <img src={open} alt="Proof photo" className="photo-full" />
-        </Sheet>
+      {open !== null && (
+        <PhotoViewer photos={photos} initialIndex={open} title="Proof photos" onClose={() => setOpen(null)} />
       )}
     </div>
   );
@@ -79,6 +130,10 @@ export function ReceiptBody({
   pending?: boolean;
   pendingReversal?: boolean;
 }) {
+  const [openPhoto, setOpenPhoto] = useState<number | null>(null);
+  const photoLines = sale.lines.filter((line, index) => photos.get(line.productId) &&
+    sale.lines.findIndex((other) => other.productId === line.productId) === index);
+  const receiptPhotos = photoLines.map((line) => ({ src: photos.get(line.productId)!, alt: line.name }));
   const currency = shiftCurrency(shift, business);
   const created = new Intl.DateTimeFormat("en", {
     timeZone: business.timeZone,
@@ -109,7 +164,12 @@ export function ReceiptBody({
       <ul className="receipt-lines">
         {sale.lines.map((line, index) => (
           <li key={index} className="row gap-10 receipt-line">
-            <ItemPreview name={line.name} image={photos.get(line.productId)} />
+            {photos.get(line.productId) ? (
+              <button type="button" className={styles.itemPhoto} aria-label={`View ${line.name} photo`} aria-haspopup="dialog"
+                onClick={() => setOpenPhoto(photoLines.findIndex((photo) => photo.productId === line.productId))}>
+                <ItemPreview name={line.name} image={photos.get(line.productId)} />
+              </button>
+            ) : <span className={styles.itemPhoto}><ItemPreview name={line.name} /></span>}
             <span className="grow">
               <span>
                 {line.quantity > 1 && (
@@ -189,6 +249,9 @@ export function ReceiptBody({
             {note}
           </p>
         </>
+      )}
+      {openPhoto !== null && (
+        <PhotoViewer photos={receiptPhotos} initialIndex={openPhoto} title="Receipt photos" onClose={() => setOpenPhoto(null)} />
       )}
     </div>
   );

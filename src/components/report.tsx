@@ -1,20 +1,19 @@
 "use client";
 
-import { Fragment, useCallback, useMemo } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { plainReportText, reportLines, shiftReport } from "@/lib/report";
-import { reportImage } from "@/lib/report-image";
+import { reportExport } from "@/lib/report-export";
 import type { Business, RegisterState, Shift } from "@/lib/types";
 import { shiftCurrency } from "./receipt";
-import { ImageShareSheet } from "./share";
-import { Popo } from "./popo";
-import { DoneCheck, facesOf, formatMoney, Money } from "./ui";
+import { ReportSaveSheet } from "./report-save";
+import { facesOf, formatMoney, useProof } from "./ui";
 import styles from "./operations.module.css";
 
 /** The end-of-shift report: a picture to send to the group chat, or the same as text. */
 export function ReportSheet({
-  shift,
-  state,
-  business,
+  shift: initialShift,
+  state: initialState,
+  business: initialBusiness,
   justClosed = false,
   continueLabel,
   onDismiss,
@@ -26,7 +25,10 @@ export function ReportSheet({
   continueLabel?: string;
   onDismiss: () => void;
 }) {
+  // Keep page numbers, photos and copy text consistent while other phones keep selling.
+  const [{ shift, state, business }] = useState(() => ({ shift: initialShift, state: initialState, business: initialBusiness }));
   const currency = shiftCurrency(shift, business);
+  const loadProof = useProof();
   const booking = state.bookings?.find((b) => b.id === shift.bookingId);
   const report = useMemo(
     () => shiftReport(shift, state.sales, state.expenses ?? [], business, booking, {
@@ -42,10 +44,10 @@ export function ReportSheet({
   );
   const fmt = (n: number) => formatMoney(n, currency);
   const lines = reportLines(report, fmt);
-  const build = useCallback(() => reportImage(report, (n) => formatMoney(n, currency)), [report, currency]);
+  const build = useCallback(() => reportExport(report, state.sales, shift, business, (n) => formatMoney(n, currency), loadProof), [report, state.sales, shift, business, currency, loadProof]);
 
   return (
-    <ImageShareSheet
+    <ReportSaveSheet
       title={`${report.name}${justClosed ? " closed" : " report"}`}
       filename={report.name}
       text={plainReportText(lines)}
@@ -54,26 +56,6 @@ export function ReportSheet({
       build={build}
       onClose={onDismiss}
       continueLabel={continueLabel}
-    >
-      {justClosed && (
-        <div className="hero shift-complete">
-          <DoneCheck />
-          <div className="stack gap-4">
-            <span className="hero-label">
-              {report.sales.count} {report.sales.count === 1 ? "sale" : "sales"} recorded
-            </span>
-            <Money value={report.sales.total} currency={currency} className="big-num" />
-            {report.cash.difference !== undefined && (
-              <span className="hero-label">
-                {report.cash.difference === 0
-                  ? "Drawer balanced"
-                  : `${fmt(Math.abs(report.cash.difference))} ${report.cash.difference > 0 ? "over" : "short"} in the drawer`}
-              </span>
-            )}
-          </div>
-          <Popo pose="close" motion="victoryHop" size={64} className={styles.reportMascot} />
-        </div>
-      )}
-    </ImageShareSheet>
+    />
   );
 }

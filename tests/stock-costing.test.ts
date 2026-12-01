@@ -206,8 +206,8 @@ test("settings accept optional purchase data and till settings omit it", () => {
   assert.deepEqual(parsed.settings.pricing, command.settings.pricing);
   assert.equal(withoutStockCosts(parsed.settings).pricing, undefined);
   assert.deepEqual(withoutStockCosts(parsed.settings).stockItems, [
-    milk, { id: whip.id, name: whip.name, unit: whip.unit }, { id: cream.id, name: cream.name, unit: cream.unit },
-    { id: "matcha", name: "Matcha", unit: "g" },
+    milk, { id: whip.id, name: whip.name, unit: whip.unit }, { id: cream.id, name: cream.name, unit: cream.unit, group: "Prep" },
+    { id: "matcha", name: "Matcha", unit: "g", group: "ingredient" },
   ]);
   assert.throws(() => parseCommand({
     ...command,

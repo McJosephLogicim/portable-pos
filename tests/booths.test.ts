@@ -4,7 +4,7 @@ import test from "node:test";
 import { makeSale, mergeLeftovers, shiftLeftovers } from "../src/lib/domain";
 import type { Shift, StockItem } from "../src/lib/types";
 import { runCommand } from "../src/server/register";
-import { shiftNow } from "./schedule";
+import { logRent, shiftNow } from "./schedule";
 
 const milk: StockItem = { id: "milk", name: "Milk", unit: "L", onHand: 10 };
 const ice: StockItem = { id: "ice", name: "Ice", unit: "kg", onHand: 4 };
@@ -84,6 +84,7 @@ test(
     for (const id of [a.id, b.id]) assert.equal(both.shifts.find((s) => s.id === id)!.menu[0].price, 13000);
 
     // Closing one booth leaves the other running.
+    await logRent(cmd, a.id, phoneA);
     const closedA = await cmd({ action: "close", deviceId: phoneA, till: a.id, shiftId: a.id, countedCash: 98000, pin });
     assert.equal(closedA.shift, null);
     const stillB = await cmd({ action: "bootstrap", deviceId: phoneB, till: b.id });
@@ -91,6 +92,7 @@ test(
     // Leftovers can't merge while a picked booth is open.
     await assert.rejects(cmd({ action: "mergeStock", shiftIds: [a.id, b.id], pin }), /Close every shift/);
     // Booth B counts its milk at closing: the count wins over what the sales left.
+    await logRent(cmd, b.id, phoneB);
     const closedB = await cmd({ action: "close", deviceId: phoneB, till: b.id, shiftId: b.id, countedCash: 54000, closingStock: { milk: 4 }, pin });
     assert.deepEqual(closedB.shifts.find((s) => s.id === a.id)!.leftStock, { milk: 9, ice: 4 });
     assert.deepEqual(closedB.shifts.find((s) => s.id === b.id)!.leftStock, { milk: 4, ice: 4 });

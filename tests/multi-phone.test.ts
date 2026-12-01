@@ -108,7 +108,7 @@ test(
       id: randomUUID(),
       shiftId: shift.id,
       createdAt: new Date().toISOString(),
-      label: "Ice",
+      label: "Rent",
       amount: 5000,
       source: "till" as const,
       by: "Ana",
@@ -116,7 +116,7 @@ test(
     await sync(phoneB, [{ type: "expense", id: expense.id, shiftId: shift.id, expense }]);
     await cmd({ action: "reverse", deviceId: phoneB, saleId: a[0].id, reason: "Rang twice", pin });
 
-    // Expected: 500 float + 200 cash (one cash sale reversed, one GCash) - 50 ice = 650.
+    // Expected: 500 float + 200 cash (one cash sale reversed, one GCash) - 50 rent = 650.
     // Phone B closes with 650 counted, while phone A still has a cash sale waiting.
     const late = sale(shift, 3);
     const closed = await cmd({

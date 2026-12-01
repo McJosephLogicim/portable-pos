@@ -5,6 +5,8 @@ import { differenceText, expenseSourceLabel, floatSourceLabel, paymentAmounts, t
 import { itemInitials } from "./item-photos";
 import { round, unitText } from "./stock";
 import { leaderboardColors } from "./theme";
+import { REPORT_PAGE_HEIGHT, type ImagePages } from "./image-pages";
+import { wrapReportText } from "./report-text";
 
 type Format = (minor: number) => string;
 type Ctx = CanvasRenderingContext2D;
@@ -93,11 +95,11 @@ function initials(name: string) {
 }
 
 /**
- * The shift report as a picture for the group chat, drawn like a screen of the app:
+ * The shift report as bounded image pages, drawn like a screen of the app:
  * grey page, white cards, one black card, a sentence that says what happened, and
  * real photos of what sold.
  */
-export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
+export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages = 0): Promise<ImagePages> {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   const family = getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
@@ -149,21 +151,19 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
     return lines;
   };
 
-  const sold = r.sold.slice(0, 12);
-  const sources = [...new Set([...sold, ...r.stock].flatMap((row) => row.image ? [row.image] : []))];
-  const [brandIcon, logo, photos] = await Promise.all([
+  const sold = r.sold;
+  const [brandIcon, logo] = await Promise.all([
     loadImage(BRAND_ICON),
     r.business.logo ? loadImage(r.business.logo) : Promise.resolve(null),
-    Promise.all(sources.map(async (src) => [src, await loadImage(src)] as const)),
   ]);
-  const itemImages = new Map(photos);
+  const imagesFor = new WeakMap<Ctx, Map<string, Img>>();
   // Match the item preview mask used by the app.
   const squircle = new Path2D("M50 0C91 0 100 9 100 50S91 100 50 100 0 91 0 50 9 0 50 0Z");
   const people = r.people.slice(0, 8);
-  const faces = await Promise.all(people.map((p) => (r.faces[p] ? loadImage(r.faces[p]) : Promise.resolve(null))));
-  const payFaces = await Promise.all(r.payBack.map((p) => (r.faces[p.name] ? loadImage(r.faces[p.name]) : Promise.resolve(null))));
-
-  const ops: ((ctx: Ctx) => void)[] = [];
+  const pages: { ops: ((ctx: Ctx) => void)[]; sources: Set<string>; label?: string }[] = [];
+  let pageLabel: string | undefined;
+  let ops: ((ctx: Ctx) => void)[] = [];
+  let sources = new Set<string>();
   let y = 28;
 
   const text = (ctx: Ctx, s: string, x: number, ty: number, f: string, color: string, align: CanvasTextAlign = "left") => {
@@ -196,11 +196,27 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
     text(ctx, initials(name), x + size / 2, ty + size / 2 + 0.5, font(size * 0.34, 500), ink2, "center");
     ctx.textBaseline = "top";
   };
+  function space(height: number) {
+    if (y + height <= REPORT_PAGE_HEIGHT - 80) return;
+    pages.push({ ops, sources, label: pageLabel });
+    const continuedLabel = pageLabel ?? "Shift report";
+    ops = [(ctx) => {
+      text(ctx, fit(r.name, font(16, 500), CARD), G, 26, font(16, 500), ink);
+      text(ctx, `${continuedLabel} · continued`, G, 51, font(13), ink2);
+    }];
+    sources = new Set();
+    y = 88;
+  }
+  function chunks<T>(rows: T[], size = 8) {
+    return Array.from({ length: Math.ceil(rows.length / size) }, (_, i) => rows.slice(i * size, (i + 1) * size));
+  }
   /** A white card, with an optional section title and a grey note on the right. */
-  const card = (h: number, draw: (ctx: Ctx, top: number) => void, title?: string, note?: string) => {
-    const t = y;
+  const card = (h: number, draw: (ctx: Ctx, top: number) => void, title?: string, note?: string, photos: (string | undefined)[] = []) => {
     const head = title ? 40 : 0;
     const total = P + head + h + P;
+    space(total + 12);
+    const t = y;
+    for (const src of photos) if (src) sources.add(src);
     ops.push((ctx) => {
       ctx.save();
       ctx.shadowColor = "rgba(0,0,0,0.05)";
@@ -221,7 +237,7 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
     ctx.translate(x, top);
     ctx.scale(size / 100, size / 100);
     ctx.clip(squircle);
-    const photo = item.image ? itemImages.get(item.image) : null;
+    const photo = item.image ? imagesFor.get(ctx)?.get(item.image) : null;
     if (photo) {
       drawCover(ctx, photo, 0, 0, 100, 100);
     } else {
@@ -362,20 +378,19 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
       people.forEach((p, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 8);
-        avatar(ctx, p, faces[i], L, ty, 36);
+        avatar(ctx, p, imagesFor.get(ctx)?.get(r.faces[p]) ?? null, L, ty, 36);
         const role = r.roles[p];
         text(ctx, fit(p, font(15, 500), R - L - 52), L + 50, role ? ty : ty + 9, font(15, 500), ink);
         if (role) text(ctx, role, L + 50, ty + 20, font(13.5), ink2);
       });
-    }, "On shift", r.place ? undefined : r.hours);
+    }, "On shift", r.place ? undefined : r.hours, people.map((p) => r.faces[p]));
   }
 
   /* ---------- what sold ---------- */
-  if (sold.length) {
+  for (const [part, group] of chunks(sold).entries()) {
     const row = 72;
-    const more = r.sold.length - sold.length;
-    card(sold.length * row - 12 + (more ? 28 : 0), (ctx, top) => {
-      sold.forEach((s, i) => {
+    card(group.length * row - 12, (ctx, top) => {
+      group.forEach((s, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 12);
         const size = 56;
@@ -386,8 +401,7 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
         text(ctx, `${round(s.quantity)} sold`, L + size + 14, ty + 32, font(13.5), ink2);
         text(ctx, money, R, ty + 10, font(15, 500), ink, "right");
       });
-      if (more) text(ctx, `and ${more} more`, L, top + sold.length * row - 4, font(13.5), ink2);
-    }, "What sold", `${r.sold.reduce((n, s) => n + s.quantity, 0)} items`);
+    }, part ? "What sold · continued" : "What sold", part ? undefined : `${r.sold.reduce((n, s) => n + s.quantity, 0)} items`, group.map((s) => s.image));
   }
 
   /* ---------- how they paid ---------- */
@@ -395,8 +409,8 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
   if (r.methods.length > 1 || r.methods.some((method) => method.expenses)) {
     const row = 74;
     const total = r.methods.reduce((n, x) => n + x.amount, 0) || 1;
-    card(r.methods.length * row - 10, (ctx, top) => {
-      r.methods.forEach((x, i) => {
+    for (const [part, group] of chunks(r.methods).entries()) card(group.length * row - 10, (ctx, top) => {
+      group.forEach((x, i) => {
         const ty = top + i * row;
         const count = `${x.count} ${x.count === 1 ? "sale" : "sales"}`;
         text(ctx, fit(x.name, font(15, 500), R - L - width(count, font(13)) - 12), L, ty, font(15, 500), ink);
@@ -411,12 +425,12 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
         text(ctx, result, expenseX + width(deduction, f), ty + 22, font(size, 600), ink);
         bar(ctx, L, ty + 48, R - L, x.amount / total);
       });
-    }, "By payment");
+    }, part ? "By payment · continued" : "By payment");
   }
 
   /* ---------- stock ---------- */
-  if (r.stock.length) {
-    const rows = r.stock.map((s) => {
+  for (const [part, group] of chunks(r.stock).entries()) {
+    const rows = group.map((s) => {
       const left = s.counted ?? s.expected;
       const off = s.counted !== undefined ? round(s.counted - s.expected) : 0;
       return { s, left, off };
@@ -443,7 +457,7 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
         }
         ty += heights[i];
       });
-    }, "Stock", "left of what you opened with");
+    }, part ? "Stock · continued" : "Stock", "left of what you opened with", group.map((s) => s.image));
   }
 
   /* ---------- the drawer, step by step ---------- */
@@ -478,9 +492,8 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
   }
 
   if (r.floatAdditions?.length) {
-    const additions = r.floatAdditions;
     const row = 58;
-    card(additions.length * row - 14, (ctx, top) => {
+    for (const [part, additions] of chunks(r.floatAdditions).entries()) card(additions.length * row - 14, (ctx, top) => {
       additions.forEach((entry, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 14);
@@ -489,14 +502,14 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
         text(ctx, fit(`${entry.time}${entry.by ? ` · recorded by ${entry.by}` : ""}`, font(13.5), R - L), L, ty + 22, font(13.5), ink2);
         text(ctx, fmt(entry.amount), R, ty, font(15, 500), ink, "right");
       });
-    }, "Cash added", "included in float");
+    }, part ? "Cash added · continued" : "Cash added", "included in float");
   }
 
   /* ---------- expenses ---------- */
   if (r.expenses.length) {
     const row = 58;
-    card(r.expenses.length * row - 14, (ctx, top) => {
-      r.expenses.forEach((e, i) => {
+    for (const [part, expenses] of chunks(r.expenses).entries()) card(expenses.length * row - 14, (ctx, top) => {
+      expenses.forEach((e, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 14);
         const amount = fmt(e.amount);
@@ -504,44 +517,95 @@ export async function reportImage(r: ShiftReport, fmt: Format): Promise<Blob> {
         text(ctx, expenseSourceLabel(e), L, ty + 22, font(13.5), ink2);
         text(ctx, amount, R, ty, font(15, 500), danger, "right");
       });
-    }, "Expenses");
+    }, part ? "Expenses · continued" : "Expenses");
   }
 
   /* ---------- pay back ---------- */
   if (r.payBack.length) {
     const row = 52;
-    card(r.payBack.length * row - 8, (ctx, top) => {
-      r.payBack.forEach((p, i) => {
+    for (const [part, group] of chunks(r.payBack).entries()) card(group.length * row - 8, (ctx, top) => {
+      group.forEach((p, i) => {
         const ty = top + i * row;
         if (i) divider(ctx, ty - 8);
-        avatar(ctx, p.name, payFaces[i], L, ty, 36);
+        avatar(ctx, p.name, imagesFor.get(ctx)?.get(r.faces[p.name]) ?? null, L, ty, 36);
         text(ctx, p.name, L + 50, ty + 9, font(15, 500), ink);
         text(ctx, fmt(p.amount), R, ty + 9, font(15, 500), ink, "right");
       });
-    }, "Pay back", "paid from their pocket");
+    }, part ? "Pay back · continued" : "Pay back", "paid from their pocket", group.map((p) => r.faces[p.name]));
   }
 
-  /* ---------- footer ---------- */
-  {
-    const t = y + 6;
-    ops.push((ctx) => {
-      text(ctx, fit(r.business.name, font(12.5), CARD), W / 2, t, font(12.5), ink3, "center");
-      drawShareBrand(ctx, brandIcon, t + 26, family, ink2);
-    });
-    y = t + 26 + BRAND_SIZE + G;
+  pages.push({ ops, sources });
+  // The packing/prep list always starts on its own page, separate from cash and stock counts.
+  if (r.closingNeeds?.length) {
+    pageLabel = "Needed for next shift";
+    sources = new Set();
+    ops = [(ctx) => {
+      text(ctx, "Needed for next shift", G, 26, font(25, 600), ink);
+      text(ctx, fit(r.name, font(14), CARD), G, 66, font(14), ink2);
+      text(ctx, r.date, G, 88, font(13), ink2);
+    }];
+    y = 122;
+    const groups = new Map<string, NonNullable<ShiftReport["closingNeeds"]>>();
+    for (const item of r.closingNeeds) {
+      const items = groups.get(item.group) ?? [];
+      items.push(item);
+      groups.set(item.group, items);
+    }
+    for (const [group, items] of groups) {
+      const rows = items.map((item) => {
+        const amount = unitText(item.amount, item.unit);
+        const lines = wrapReportText(item.name, (s) => width(s, font(16, 500)), CARD - P * 2 - width(amount, font(15)) - 24);
+        return { amount, lines, height: Math.max(44, lines.length * 22 + 18) };
+      });
+      // Plan bounded cards before drawing, so every name and quantity survives long lists.
+      let start = 0;
+      while (start < rows.length) {
+        let end = start, height = 0;
+        while (end < rows.length && height + rows[end].height <= 580) height += rows[end++].height;
+        const block = rows.slice(start, end);
+        card(height - 14, (ctx, top) => {
+          let ty = top;
+          for (const row of block) {
+            row.lines.forEach((name, i) => text(ctx, name, L, ty + i * 22, font(16, 500), ink));
+            text(ctx, row.amount, R, ty + 1, font(15), ink2, "right");
+            ty += row.height;
+          }
+        }, fit(start ? `${group} · continued` : group, font(18, 500), CARD - P * 2));
+        start = end;
+      }
+    }
+    pages.push({ ops, sources, label: pageLabel });
   }
-
-  const scale = 2;
-  const c = document.createElement("canvas");
-  c.width = W * scale;
-  c.height = Math.ceil(y) * scale;
-  const ctx = c.getContext("2d")!;
-  ctx.scale(scale, scale);
-  ctx.fillStyle = canvasBg;
-  ctx.fillRect(0, 0, W, y);
-  ctx.textBaseline = "top";
-  for (const op of ops) op(ctx);
-  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(Error("Couldn't draw the report."))), "image/png"));
+  return {
+    count: pages.length,
+    label: (page) => pages[page]?.label ?? `Shift report · ${page + 1} of ${pages.length}`,
+    async render(page, signal) {
+      signal?.throwIfAborted();
+      const plan = pages[page];
+      if (!plan) throw Error("That report page is unavailable.");
+      const photos = await Promise.all([...plan.sources].map(async (src) => [src, await loadImage(src)] as const));
+      signal?.throwIfAborted();
+      const c = document.createElement("canvas");
+      c.width = W * 2;
+      c.height = REPORT_PAGE_HEIGHT * 2;
+      const ctx = c.getContext("2d")!;
+      ctx.scale(2, 2);
+      imagesFor.set(ctx, new Map(photos));
+      ctx.fillStyle = canvasBg;
+      ctx.fillRect(0, 0, W, REPORT_PAGE_HEIGHT);
+      ctx.textBaseline = "top";
+      for (const op of plan.ops) op(ctx);
+      text(ctx, fit(r.business.name, font(12.5), CARD), W / 2, REPORT_PAGE_HEIGHT - 64, font(12.5), ink3, "center");
+      drawShareBrand(ctx, brandIcon, REPORT_PAGE_HEIGHT - 40, family, ink2);
+      text(ctx, `Page ${page + 1} of ${pages.length + extraPages}`, R, REPORT_PAGE_HEIGHT - 34, font(12), ink3, "right");
+      try {
+        return await new Promise<Blob>((resolve, reject) => c.toBlob((b) => b ? resolve(b) : reject(Error("Couldn't draw the report.")), "image/png"));
+      } finally {
+        imagesFor.delete(ctx);
+        c.width = c.height = 0;
+      }
+    },
+  };
 }
 
 /** Draw the filtered leaderboard with the POP POS podium and all ranked rows. */

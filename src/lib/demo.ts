@@ -1,8 +1,10 @@
 import { canonical } from "./offline-command";
+import { checkClosingNeeds } from "./closing-needs";
+import { reopenShift, reopenShiftProblem } from "./reopen-shift";
 import { adjustTillCount, type TillCount } from "./till-counts";
 import { demoMenu, demoStockItems } from "./demo-menu";
 import { checkCount, type CashCount } from "./cash";
-import { changeMenuItem, checkClosing, checkOpening, lastClosedShift, mergeLeftovers, openingStockModel, setShiftStock, shiftTotals, stockReplay, updateShiftMenu, type MenuItemChange } from "./domain";
+import { changeMenuItem, checkClosing, checkOpening, lastClosedShift, mergeLeftovers, openingStockModel, rentExpenseProblem, setShiftStock, shiftTotals, stockReplay, updateShiftMenu, type MenuItemChange } from "./domain";
 import { batchIngredientProblem, checkPrepRecipes, duplicateSku, hasStockCostAmounts, pricingInCurrency, round, withoutMenuCosts, withoutStockCosts } from "./stock";
 import { changeMenuCategories, menuCategoryNames, type MenuCategoryChange } from "./menu-categories";
 import { demoPlan } from "./demo-plan";
@@ -11,6 +13,7 @@ import { RequestFailure } from "./client";
 import { currencyDigits, defaultSettings, mergeShiftSettings } from "./settings";
 import type {
   Bootstrap,
+  ClosingNeedInput,
   OpeningExpense,
   Product,
   RegisterMode,
@@ -123,6 +126,7 @@ export function practiceMenu(menu: Product[]): Product[] {
 }
 export interface Opening {
   openingCash: number;
+  openingPhotos?: string[];
   openingCount?: CashCount;
   stock: Record<string, number>;
   checked: string[];
@@ -140,9 +144,12 @@ export interface Closing {
   countedCash: number;
   closingCount?: CashCount;
   closingStock?: Record<string, number>;
+  closingPhotos?: string[];
+  closingNeeds?: ClosingNeedInput[];
   pin: string;
 }
 export type OwnerAction =
+  | { action: "reopen"; shiftId: string; closedAt: string; pin: string }
   | { action: "adjustTill"; shiftId: string; requestId: string; change: TillCount }
   | { action: "completeOnboarding" }
   | { action: "deleteBusiness"; businessId: string; pin: string }
@@ -203,7 +210,7 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       if (!isOnShift(booking, state.me?.memberId)) throw new RequestFailure(403, "You need to be on this shift to use its till.");
       const existing = state.shifts.find((s) => s.bookingId === booking.id);
       if (booking.tillClosed || existing?.closedAt)
-        throw Error("This shift already closed. Add a new one on Shifts.");
+        throw Error("This shift already closed. Open its details on Shifts.");
       if (existing) throw new RequestFailure(409, "This shift already has a till.");
       const problem = startProblem(booking, business.timeZone);
       if (problem) throw Error(problem);
@@ -227,6 +234,7 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
         openedBy: state.me?.name,
         bookingId: booking.id,
         checklist: checklist.map((c) => c.text),
+        ...(input.openingPhotos?.length ? { openingPhotos: input.openingPhotos } : {}),
       };
       const expenses = input.expenses?.map((expense) => ({
         ...expense,
@@ -394,14 +402,40 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
         ),
       };
     }
+    case "reopen": {
+      const shift = state.shifts.find((record) => record.id === input.shiftId);
+      if (!shift) throw new RequestFailure(404, "That shift isn't on this account anymore.");
+      const booking = state.bookings?.find((entry) => entry.id === shift.bookingId);
+      if (!booking) throw Error("Restore this shift's schedule before reopening its till.");
+      if (!state.me?.owner && !isOnShift(booking, state.me?.memberId))
+        throw new RequestFailure(403, "Only the shift's staff or a business owner can reopen its till.");
+      if (state.shift && !state.shift.closedAt && state.shift.id !== shift.id)
+        throw Error("Close the current shift on this phone before reopening another.");
+      if (shift.closedAt && shift.closedAt !== input.closedAt)
+        throw new RequestFailure(409, "This shift was closed again. Open its latest details before reopening.");
+      const problem = shift.closedAt && reopenShiftProblem(shift, state.business!, booking);
+      if (problem) throw new RequestFailure(409, problem);
+      const reopened = shift.closedAt ? reopenShift(shift) : shift;
+      const mine = isOnShift(booking, state.me?.memberId);
+      return {
+        ...state,
+        shift: mine ? reopened : null,
+        shifts: state.shifts.map((record) => record.id === reopened.id ? reopened : record),
+        bookings: state.bookings?.map((entry) => entry.id === booking.id ? { ...entry, tillClosed: false } : entry),
+        soldOut: mine ? reopened.soldOut ?? [] : [],
+      };
+    }
     case "close": {
       if (!state.shift || state.shift.closedAt || (input.shiftId && state.shift.id !== input.shiftId))
         throw Error("This shift has already closed.");
       const shift = state.shift;
       if (!state.bookings?.some((booking) => booking.id === shift.bookingId))
         throw new RequestFailure(409, "Link this till to a shift before closing.");
+      const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? []);
+      if (rentProblem) throw Error(rentProblem);
       const closingStock = checkClosing(shift, input.closingStock);
       const closingCount = checkCount(input.closingCount, input.countedCash);
+      const closingNeeds = checkClosingNeeds(shift, state.business?.settings.stockItems, input.closingNeeds);
       const { used, left } = stockReplay(shift, state.sales);
       const leftStock = Object.fromEntries(
         Object.entries({ ...left, ...closingStock }).map(([id, n]) => [id, Math.max(0, round(n))]),
@@ -413,6 +447,8 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
           input.countedCash -
           shiftTotals(shift, state.sales, state.expenses).expectedCash,
         closedAt: operation?.at ?? new Date().toISOString(),
+        closingPhotos: input.closingPhotos ?? [],
+        closingNeeds,
         ...(closingStock ? { closingStock } : {}),
         ...(closingCount ? { closingCount } : {}),
         ...(Object.keys(leftStock).length ? { leftStock } : {}),

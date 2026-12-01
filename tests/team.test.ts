@@ -236,7 +236,7 @@ test("only the primary owner can delete a business with a valid PIN and closed t
   const createdAt = new Date().toISOString();
   const opened = await onBusiness({
     action: "open", deviceId, bookingId, openingCash: 0,
-    expenses: [{ id: randomUUID(), createdAt, label: "Supplies", amount: 50, source: "pocket" }],
+    expenses: [{ id: randomUUID(), createdAt, label: "Rent", amount: 50, source: "pocket" }],
   });
   const shift = opened.shift!;
   const sale = makeSale({
@@ -326,7 +326,7 @@ test(
     const asBea = await bea({ action: "bootstrap" });
     assert.equal(asBea.business!.name, "Pop-up");
     assert.equal(asBea.me!.owner, false);
-    assert.deepEqual(asBea.business!.settings.stockItems, [stockItem, garnish]);
+    assert.deepEqual(asBea.business!.settings.stockItems, [stockItem, { ...garnish, group: "Prep" }]);
     assert.equal(asBea.business!.settings.pricing, undefined);
     assert.equal(asBea.menu[0].costing, undefined);
     assert.deepEqual(asBea.team, []);
@@ -362,7 +362,7 @@ test(
     const opened = await o({ action: "open", deviceId, openingCash: 0, stock: openingStock, checked: ["float"], bookingId: id });
     const shift = opened.shift!;
     assert.equal(shift.menu[0].costing, undefined);
-    assert.deepEqual(shift.settings.stockItems, [stockItem, garnish]);
+    assert.deepEqual(shift.settings.stockItems, [stockItem, { ...garnish, group: "Prep" }]);
     assert.equal(shift.settings.pricing, undefined);
     assert.deepEqual(shift.stock, openingStock);
     assert.equal(shift.bookingId, id);

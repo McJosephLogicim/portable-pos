@@ -106,6 +106,72 @@ async function seedTill(
   await page.reload();
 }
 
+test("reopen today's closed shift with the owner PIN and keep its sales after reload", async ({ page }) => {
+  await seedTill(page, true, true, { opening: true });
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("portable-pos-register", 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction("registers", "readwrite");
+        const store = tx.objectStore("registers");
+        const get = store.get("demo-register-v2");
+        get.onsuccess = () => {
+          const state = get.result as RegisterState;
+          state.bookings!.find((booking) => booking.id === "Closed market")!.staff = [
+            { memberId: state.me!.memberId, name: state.me!.name, role: "cashier" },
+          ];
+          const till = state.shifts.find((shift) => shift.id === "past")!;
+          till.closingStock = { milk: 3 };
+          till.countedCash = 1000;
+          till.closingCount = { "100": 10 };
+          store.put(state, "demo-register-v2");
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Shifts", exact: true }).click();
+  await page.getByRole("button", { name: /Closed market/ }).click();
+  const details = page.getByRole("dialog", { name: /^Closed market/ });
+  await details.getByRole("button", { name: "Reopen shift", exact: true }).click();
+  const pin = page.getByRole("dialog", { name: "Owner PIN", exact: true });
+  await expect(pin).toBeVisible();
+  await pin.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(details.getByRole("button", { name: "Reopen shift", exact: true })).toBeEnabled();
+  await details.getByRole("button", { name: "Reopen shift", exact: true }).click();
+  for (const digit of "1234") await pin.getByRole("button", { name: digit, exact: true }).click();
+  await pin.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(pin).toBeHidden();
+  await expect(details.getByRole("button", { name: "Reopen shift", exact: true })).toHaveCount(0);
+  await details.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Till", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Count drawer and close", exact: true })).toBeVisible();
+  await expect(page.getByText("3 L left", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Till", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Count drawer and close", exact: true })).toBeVisible();
+  await expect(page.getByText("None reversed", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 L left", { exact: true })).toBeVisible();
+});
+
+test("a closed shift cannot reopen after midnight in the business timezone", async ({ page }) => {
+  await seedTill(page, true, false, { opening: true });
+  await page.clock.setFixedTime(new Date("2026-11-21T16:00:00Z"));
+  await page.getByRole("button", { name: "Till", exact: true }).click();
+  await page.getByRole("button", { name: /^Past shifts/ }).click();
+  await page.getByRole("button", { name: /Closed market/ }).click();
+  const details = page.getByRole("dialog", { name: /^Closed market/ });
+  const reopen = details.getByRole("button", { name: "Reopen shift", exact: true });
+  await expect(reopen).toHaveAttribute("aria-disabled", "true");
+  await reopen.click({ force: true });
+  await expect(page.getByRole("dialog", { name: "Owner PIN", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Dismiss notification: A shift can only be reopened/ })).toBeVisible();
+});
+
 for (const staffAs of ["member", "co-owner", "owner"] as const) {
   test(`claim an open shift seat as ${staffAs}`, async ({ page }) => {
     await seedTill(page, true, false, { staffAs });
@@ -285,7 +351,7 @@ test("Opening and closing tills can review stock, with expenses available after 
   await expect(drawer.getByText("₱74.50", { exact: true })).toBeVisible();
   await logExpense("Supplier transfer", "15", "gcash", closing);
   await expect(drawer.getByText("₱74.50", { exact: true })).toBeVisible();
-  await logExpense("Closing supplies", "10", "cash", closing);
+  await logExpense("Rent", "10", "cash", closing);
   await expect(drawer.getByText("₱64.50", { exact: true })).toBeVisible();
   await closing.getByRole("button", { name: /^Ice packs/ }).click();
   await pickPayer(edit);
@@ -300,10 +366,10 @@ test("Opening and closing tills can review stock, with expenses available after 
   const pin = page.getByRole("dialog", { name: "Owner PIN" });
   for (const digit of "1234") await pin.getByRole("button", { name: digit, exact: true }).click();
   await pin.getByRole("button", { name: "Confirm" }).click();
-  const report = page.getByRole("dialog", { name: /Shift .* closed/ });
-  await expect(report.locator('[data-popo-motion="victoryHop"]')).toHaveAttribute("data-animating", "");
-  await report.getByText("Show as text", { exact: true }).click();
-  await expect(report.locator("pre")).toContainText("Closing supplies");
+  const report = page.getByRole("dialog", { name: "Report", exact: true });
+  await report.getByRole("button", { name: "Report options" }).click();
+  await page.getByRole("menuitem", { name: "View as text", exact: true }).click();
+  await expect(report.locator("pre")).toContainText("Rent");
   await expect(report.locator("pre")).toContainText("Ice packs");
   await expect(report.locator("pre")).toContainText("from till · GCash");
   await expect(report.locator("pre")).toContainText("Pay back Bea Santos ₱25.50");
@@ -413,7 +479,8 @@ test("an open till can add and correct stock and float, then share each payment 
   expect(await page.locator("body").getAttribute("data-report-expense-ink")).toBe(
     "#" + [r, g, b].map((channel) => channel.toString(16).padStart(2, "0")).join(""),
   );
-  await report.getByText("Show as text").click();
+  await report.getByRole("button", { name: "Report options" }).click();
+  await page.getByRole("menuitem", { name: "View as text", exact: true }).click();
   const text = report.locator("pre");
   await expect(text).toContainText("Cash ₱0 − ₱50 = −₱50");
   expect((await text.innerText()).match(/^Cash ₱0 − ₱50 = −₱50$/gm)).toHaveLength(1);
@@ -603,7 +670,7 @@ test("Today and the Till picker reuse shift details and link only after confirma
   await page.getByRole("button", { name: "Shifts", exact: true }).click();
   await today.getByRole("button", { name: /Atrium/ }).click();
   await details.getByRole("button", { name: "Report", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Atrium • Nov 21 • Shift 1 report" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Report", exact: true })).toBeVisible();
 });
 
 test("Past shift cards open details for both scheduled and unscheduled tills", async ({ page }) => {
@@ -617,24 +684,22 @@ test("Past shift cards open details for both scheduled and unscheduled tills", a
   await expect(scheduled.getByRole("region", { name: "By payment" }).getByText("No sales yet")).toBeVisible();
   await expect(scheduled.getByRole("group", { name: "Shift actions" }).getByRole("button")).toHaveText(["Report", "Share", "Delete"]);
   await scheduled.getByRole("button", { name: "Report", exact: true }).click();
-  const report = page.getByRole("dialog", { name: "Closed market • Nov 21 • Shift 1 report" });
+  const report = page.getByRole("dialog", { name: "Report", exact: true });
   await expect(report.getByRole("img", { name: "Closed market • Nov 21 • Shift 1 report" })).toBeVisible();
   const reportButtons = report.locator(".sheet-foot").getByRole("button");
-  await expect(reportButtons).toHaveText([/^(Share|Save)$/, "Copy"]);
-  const copy = report.getByRole("button", { name: "Copy", exact: true });
-  await expect(copy).toHaveClass(/\bsecondary\b/);
-  await report.getByText("Show as text", { exact: true }).click();
+  await expect(reportButtons).toHaveText([/^Save \d+ photos?$/]);
+  await report.getByRole("button", { name: "Report options" }).click();
+  await page.getByRole("menuitem", { name: "View as text", exact: true }).click();
   await expect(report.locator("pre")).toHaveText(/POP POS$/);
   await report.getByRole("button", { name: "Close", exact: true }).click();
   await page.evaluate(() => {
     HTMLCanvasElement.prototype.toBlob = (callback) => callback(null);
   });
   await scheduled.getByRole("button", { name: "Report", exact: true }).click();
-  const unavailable = report.getByRole("button", { name: "Image unavailable", exact: true });
-  await expect(unavailable).toBeDisabled();
-  await expect(unavailable).toHaveClass(/\bsecondary\b/);
-  await expect(copy).not.toHaveClass(/\bsecondary\b/);
-  await expect(reportButtons).toHaveText(["Copy", "Image unavailable"]);
+  await expect(report.getByRole("alert")).toContainText("Couldn't draw the report");
+  await report.getByRole("button", { name: "Report options" }).click();
+  await expect(page.getByRole("menuitem", { name: "Copy text", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await report.getByRole("button", { name: "Close", exact: true }).click();
   await scheduled.getByRole("button", { name: "Close", exact: true }).click();
   await past.getByRole("button", { name: /Sunday Supply • Nov 20 • 11:00 AM/ }).click();
@@ -649,7 +714,7 @@ test("Past shift cards open details for both scheduled and unscheduled tills", a
   await sales.getByRole("button", { name: "Close", exact: true }).click();
   await expect(unscheduled.getByRole("group", { name: "Shift actions" }).getByRole("button")).toHaveText(["Report", "Share"]);
   await unscheduled.getByRole("button", { name: "Report", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Sunday Supply • Nov 20 • 11:00 AM report" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Report", exact: true })).toBeVisible();
 });
 
 test("Leaderboard Share keeps its accessible name when the visible label collapses", async ({ page }) => {

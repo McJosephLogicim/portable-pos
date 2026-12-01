@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { MAX_BOOTH_PHOTOS } from "../lib/booth-photos";
+import { MAX_CLOSING_NEEDS } from "../lib/closing-needs";
 import { checkSettings } from "../lib/settings";
 import { stockListFields } from "../lib/stock-lists";
 import { batchStockUses, checkPrepRecipes, duplicateSku, maxBatchServings } from "../lib/stock";
@@ -376,6 +378,7 @@ const command = z.discriminatedUnion("action", [
     deviceId: key,
     openingCash: amount,
     openingCount: cashCount.optional(),
+    openingPhotos: z.array(z.string().regex(/^\/api\/proofs\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/)).max(MAX_BOOTH_PHOTOS).optional(),
     stock: counts.default({}),
     checked: z.array(key).max(30).default([]),
     expenses: z.array(expense.omit({ shiftId: true, by: true })).optional(),
@@ -409,11 +412,20 @@ const command = z.discriminatedUnion("action", [
     pin,
   }),
   z.object({
+    action: z.literal("reopen"),
+    deviceId: key,
+    shiftId: z.uuid(),
+    closedAt: z.iso.datetime(),
+    pin,
+  }),
+  z.object({
     action: z.literal("close"),
     deviceId: key,
     shiftId: z.uuid(),
     countedCash: amount,
     closingCount: cashCount.optional(),
+    closingPhotos: z.array(z.string().regex(/^\/api\/proofs\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/)).max(MAX_BOOTH_PHOTOS).optional(),
+    closingNeeds: z.array(z.object({ stockId: key, amount: z.number().positive().max(1_000_000) })).max(MAX_CLOSING_NEEDS).optional(),
     closingStock: counts.optional(),
     pin,
   }),

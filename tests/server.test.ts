@@ -9,7 +9,7 @@ import { getDb } from "../src/server/db";
 import { bookings, shifts } from "../src/server/schema";
 import { historyPage } from "../src/server/snapshot";
 import { runCommand } from "../src/server/register";
-import { shiftNow } from "./schedule";
+import { logRent, shiftNow } from "./schedule";
 
 test("the register API requires an authenticated Supabase bearer", async () => {
   await assert.rejects(
@@ -58,6 +58,7 @@ test(
     assert.equal(stillOpen.shift?.id, tillId);
     assert.equal(stillOpen.shift?.closedAt, null);
     assert.ok(stillOpen.bookings!.some((entry) => entry.id === bookingId));
+    await logRent(call, tillId, deviceId);
     await call(close);
     const deleted = await call({ action: "deleteBooking", bookingId });
     assert.equal(deleted.bookings!.some((entry) => entry.id === bookingId), false);
@@ -65,7 +66,7 @@ test(
     const booking = deleted.deletedRecord.booking;
     const restoreShift = { action: "restoreBooking", booking };
     const restored = await call(restoreShift);
-    assert.deepEqual(restored.bookings!.find((entry) => entry.id === bookingId), { ...booking, shiftOfDay: 1, sales: 0, expenses: 0, tillClosed: true });
+    assert.deepEqual(restored.bookings!.find((entry) => entry.id === bookingId), { ...booking, shiftOfDay: 1, sales: 0, expenses: 1, tillClosed: true });
     assert.equal(restored.shifts.find((shift) => shift.id === opened.shift!.id)?.bookingId, bookingId);
     assert.equal((await call(restoreShift)).bookings!.filter((entry) => entry.id === bookingId).length, 1);
     await assert.rejects(call({ ...restoreShift, booking: { ...booking, seats: 3 } }), { status: 409 });
@@ -95,6 +96,7 @@ test(
     const relink = { action: "linkBooking", shiftId: orphan.id, bookingId: replacement.id, till: null, deviceId: recoveryPhone };
     assert.equal((await call(relink)).shift?.id, orphan.id);
     assert.equal((await call(relink)).shift?.bookingId, replacement.id);
+    await logRent(call, orphan.id, recoveryPhone);
     const recovered = await call({ ...closeOrphan, deviceId: recoveryPhone });
     assert.deepEqual(recovered.recoveryTillIds, []);
     assert.equal(recovered.shifts.find((shift) => shift.id === orphan.id)?.difference, 0);
@@ -141,6 +143,7 @@ test(
     assert.equal(advanced.business!.settings.mode, "advanced");
     assert.deepEqual(advanced.menu[0].costing, item.costing);
     assert.equal(advanced.shift!.id, shift.id);
+    await logRent(cmd, shift.id, deviceId);
     await cmd({ action: "close", shiftId: shift.id, countedCash: 1000, deviceId, pin });
     await assert.rejects(cmd(open), /Pick a scheduled shift/);
   },
@@ -195,6 +198,7 @@ test(
     assert.equal(linked.bookings!.find((entry) => entry.id === booking.id)!.sales, 250);
     await assert.rejects(cmd({ ...link, bookingId: other.id }), { status: 409 });
 
+    await logRent(cmd, shift.id, deviceId);
     await cmd({ action: "close", shiftId: shift.id, countedCash: 250, deviceId, pin });
     await assert.rejects(cmd(link), { status: 409 });
     const next = await openLegacyTill();
@@ -331,6 +335,7 @@ test(
     };
     await assert.rejects(cmd({ ...reverse, pin: "0000" }), { status: 403 });
     await cmd(reverse);
+    await logRent(cmd, shift.id, deviceId);
     const closed = await cmd({
       action: "close",
       shiftId: shift.id,

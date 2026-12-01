@@ -16,6 +16,7 @@ import { isNull, sql } from "drizzle-orm";
 import type {
   Expense,
   CashFloatAddition,
+  ClosingNeed,
   Organizer,
   Place,
   Product,
@@ -90,6 +91,9 @@ export const shifts = register
       tillDevices: jsonb("till_devices").$type<Record<string, string[]>>(),
       openingCount: jsonb("opening_count").$type<Record<string, number>>(),
       closingCount: jsonb("closing_count").$type<Record<string, number>>(),
+      openingPhotos: jsonb("opening_photos").$type<string[]>(),
+      closingPhotos: jsonb("closing_photos").$type<string[]>(),
+      closingNeeds: jsonb("closing_needs").$type<ClosingNeed[]>(),
       usedStock: jsonb("used_stock").$type<Record<string, number>>(),
       stockSets: jsonb("stock_sets").$type<StockSet[]>(),
       // What each stock item had left at closing: counted, or worked out from the sales.

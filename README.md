@@ -31,7 +31,11 @@ In both modes, select a scheduled shift before opening the till. A shift has one
 
 Opening asks for the cash float, counted by coin and bill (for example ₱5 × 15) or typed as a total, and the opening checklist. **Opening stock** starts with the previous shift’s closing counts for stock, prep, and equipment, including zero. Update any quantities that changed. During the shift, anyone on the till can log expenses paid from the drawer or out of pocket. Closing asks for the cash on hand and the remaining stock. Enter the physical count for each item you want to carry forward. Sales estimates remain in the shift report.
 
+To reopen a closed shift, open its details from **Shifts** or **Till › Past shifts**, tap **Reopen shift**, and enter the owner PIN. Reopening requires a connection and is available only on the scheduled calendar day in the business timezone. The same till keeps its sales, expenses, float and stock. Count the drawer again when closing. Shifts whose stock was already merged cannot reopen.
+
 For extra change money, use **Till › Edit cash float › Add**. Choose **From till** and a payment method, or **From team** and the person who supplied the cash. The added amount is included in the float, with its source, time and recorder saved separately. It does not count as a sale or expense. Personal contributions appear in the report’s **Pay back** amounts.
+
+Before closing a till, log an expense named **Rent** using the existing expense form. Removed entries and expenses from other tills do not satisfy this check. Capitalization and surrounding spaces are ignored.
 
 After closing, the shift report opens: sales by payment method, what sold, stock with start, used, left and the gap from expected, expenses, the cash reconciliation, and who to pay back. **Share** shares a PNG made on the phone. If file sharing is unavailable, use **Save**. **Copy** copies a plain version for a group chat. Past shifts on the Till page open the same report, and **Report so far** shows it before closing.
 

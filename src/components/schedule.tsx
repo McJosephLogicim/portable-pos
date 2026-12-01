@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ShiftBoothPhotos } from "./booth-photos";
+import { SavedClosingNeeds } from "./closing-needs";
 import {
   CalendarDays,
   CalendarPlus,
@@ -12,6 +14,7 @@ import {
   MapPin,
   Minus,
   Plus,
+  RotateCcw,
   Trash2,
   Trophy,
   Share2,
@@ -24,6 +27,7 @@ import { blocked, reject, type Reason } from "@/lib/reject";
 import { scheduleText, scheduledShiftText } from "@/lib/report";
 import { shiftKey } from "@/lib/sales-filter";
 import { shiftName } from "@/lib/shift-name";
+import { reopenShiftProblem } from "@/lib/reopen-shift";
 import { slugId } from "@/lib/settings";
 import {
   addDays,
@@ -31,6 +35,7 @@ import {
   bookingTitle,
   dayOf,
   daysBetween,
+  isOnShift,
   linkBookingProblem,
   openTillDeleteReason,
   rolesOf,
@@ -744,6 +749,7 @@ function BookingSheet({
           </p>
         )}
         <ShiftSheetActions
+          props={props}
           state={state}
           title={title}
           till={till}
@@ -1444,7 +1450,8 @@ function ShareShift({ text, onClose }: { text: string; onClose: () => void }) {
   );
 }
 
-function ShiftSheetActions({ state, title, till, shareText, busy, onDelete, deleteBlock, primaryReport = false }: {
+function ShiftSheetActions({ props, state, title, till, shareText, busy, onDelete, deleteBlock, primaryReport = false }: {
+  props: Pick<ScheduleProps, "onAction" | "onSaved" | "online" | "demo">;
   state: RegisterState;
   title: string;
   till?: Shift;
@@ -1457,6 +1464,8 @@ function ShiftSheetActions({ state, title, till, shareText, busy, onDelete, dele
   const [action, setAction] = useState<"share" | "report" | null>(null);
   return (
     <>
+      {till && <><SavedClosingNeeds needs={till.closingNeeds} /><ShiftBoothPhotos shift={till} /></>}
+      {till?.closedAt && <ReopenShiftButton props={props} state={state} till={till} />}
       <div className={styles.shiftActions} role="group" aria-label="Shift actions">
         <button type="button" className={`btn compact${primaryReport ? "" : " secondary"}`} disabled={busy} aria-haspopup="dialog" onClick={() => setAction("report")}>
           <FileText size={17} aria-hidden="true" />
@@ -1484,6 +1493,45 @@ function ShiftSheetActions({ state, title, till, shareText, busy, onDelete, dele
         </Sheet>
       ))}
     </>
+  );
+}
+
+function ReopenShiftButton({ props, state, till }: {
+  props: Pick<ScheduleProps, "onAction" | "onSaved" | "online" | "demo">;
+  state: RegisterState;
+  till: Shift;
+}) {
+  const withPin = usePin();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const booking = state.bookings?.find((entry) => entry.id === till.bookingId);
+  if (!state.me?.owner && !isOnShift(booking, state.me?.memberId)) return null;
+  const reason = reopenShiftProblem(till, state.business!, booking)
+    || (!booking && "Restore this shift's schedule before reopening its till.")
+    || (!props.demo && !props.online && "Connect and sync this register before reopening a shift.")
+    || (state.shift && !state.shift.closedAt && "Close the current shift on this phone before reopening another.");
+  return (
+    <div className="stack gap-8">
+      <button type="button" className="btn secondary block" disabled={busy} {...blocked(reason)} aria-haspopup="dialog" onClick={async () => {
+        setBusy(true);
+        setError("");
+        try {
+          const done = await withPin((pin) => props.onAction({ action: "reopen", shiftId: till.id, closedAt: till.closedAt!, pin }));
+          if (done) {
+            props.onSaved("Shift reopened");
+            buzz.success();
+          }
+        } catch (error) {
+          setError(errorText(error));
+          buzz.error();
+        } finally {
+          setBusy(false);
+        }
+      }}>
+        <RotateCcw size={17} aria-hidden="true" /> {busy ? "Reopening…" : "Reopen shift"}
+      </button>
+      {error && <p className="alert" role="alert">{error}</p>}
+    </div>
   );
 }
 
@@ -1715,6 +1763,7 @@ function TillDetailsSheet({ till, props, onClose }: { till: Shift; props: Schedu
           onSales={(payment) => onSales({ filter: { shift: [shiftKey(till)], payment: [payment] } })}
         />
         <ShiftSheetActions
+          props={props}
           state={state}
           title={title}
           till={till}

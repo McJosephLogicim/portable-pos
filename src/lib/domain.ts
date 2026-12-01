@@ -307,6 +307,12 @@ export function checkOpening(
   return opening;
 }
 
+/** Only a current rent expense on this till satisfies the closing requirement. */
+export function rentExpenseProblem(shiftId: string, expenses: Expense[]) {
+  return expenses.some((expense) => expense.shiftId === shiftId && !expense.voidedAt && expense.label.trim().toLowerCase() === "rent")
+    ? false : "Log Rent in Expenses before closing this till.";
+}
+
 /**
  * Check the closing count. Menu items set to "Count it" must be counted. Stock and
  * prep items are optional: only the ones counted are kept.

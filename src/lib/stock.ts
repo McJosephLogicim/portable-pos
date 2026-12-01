@@ -196,7 +196,10 @@ export function withoutStockCosts<T extends Settings>(settings: T): T {
   delete till.pricing;
   delete till.stockLists;
   if (settings.stockItems)
-    till.stockItems = settings.stockItems.map(({ purchase: _, prep: _prep, details: _details, onHand: _onHand, ...item }) => item);
+    till.stockItems = settings.stockItems.map(({ purchase: _, prep, details, onHand: _onHand, ...item }) => {
+      const group = prep ? "Prep" : details?.kind || item.group;
+      return { ...item, ...(group ? { group } : {}) };
+    });
   return till;
 }
 

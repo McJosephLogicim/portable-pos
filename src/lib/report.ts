@@ -7,7 +7,7 @@ import { brandShareText } from "./share-brand";
 import { shiftName } from "./shift-name";
 import { round, stockModel, unitText } from "./stock";
 import { dayOf, seatsOpen, shiftRoleNames } from "./team";
-import type { Booking, Business, CashFloatAddition, Expense, Product, Sale, Shift } from "./types";
+import type { Booking, Business, CashFloatAddition, ClosingNeed, Expense, Product, Sale, Shift } from "./types";
 
 export interface StockRow {
   id: string;
@@ -44,6 +44,7 @@ export interface ShiftReport {
   methods: { name: string; kind: string; amount: number; count: number; expenses: number }[];
   sold: { productId: string; name: string; quantity: number; revenue: number; image?: string }[];
   stock: StockRow[];
+  closingNeeds?: ClosingNeed[];
   expenses: Expense[];
   tillExpenses: number;
   pocketExpenses: number;
@@ -184,6 +185,7 @@ export function shiftReport(
     methods: totals.methods.filter((m) => m.count || m.expenses).map(({ name, kind, amount, count, expenses }) => ({ name, kind, amount, count, expenses })),
     sold: [...sold.values()].sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue),
     stock,
+    ...(shift.closingNeeds?.length ? { closingNeeds: shift.closingNeeds } : {}),
     expenses,
     tillExpenses: totals.tillExpenses,
     pocketExpenses: totals.pocketExpenses,
@@ -264,6 +266,10 @@ export function reportLines(r: ShiftReport, fmt: Format): ReportLine[] {
       if (off) line += ` (${off > 0 ? "+" : ""}${num(off)} vs expected)`;
       out.push(line);
     }
+  }
+  if (r.closingNeeds?.length) {
+    out.push("", "NEEDED FOR NEXT SHIFT");
+    for (const item of r.closingNeeds) out.push(`${item.group} · ${item.name}: ${unitText(item.amount, item.unit)}`);
   }
   if (r.expenses.length) {
     out.push("", "EXPENSES");

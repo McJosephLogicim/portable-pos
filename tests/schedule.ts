@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Bootstrap } from "../src/lib/types";
 
+/** A closing fixture paid outside the drawer, so cash expectations stay unchanged. */
+export async function logRent(cmd: (input: object) => Promise<unknown>, shiftId: string, deviceId?: string) {
+  const id = randomUUID();
+  await cmd({ action: "sync", till: shiftId, ...(deviceId ? { deviceId } : {}), events: [{
+    type: "expense", id, shiftId,
+    expense: { id, shiftId, createdAt: new Date().toISOString(), label: "Rent", amount: 1, source: "pocket" },
+  }] });
+}
+
 /** Schedule a shift running right now, so a till can open for it. */
 export async function shiftNow(cmd: (input: object) => Promise<unknown>, pin: string, assignSelf = true) {
   const id = randomUUID();

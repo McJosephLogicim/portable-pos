@@ -6,7 +6,7 @@ import { shiftTotals } from "../src/lib/domain";
 import { reportText, shiftReport } from "../src/lib/report";
 import { adjustTillCount, type TillCount } from "../src/lib/till-counts";
 import { runCommand } from "../src/server/register";
-import { shiftNow } from "./schedule";
+import { logRent, shiftNow } from "./schedule";
 
 test("cash added for change records its source once and is owed back without becoming an expense", () => {
   const boot = demoBootstrap("counter");
@@ -74,6 +74,7 @@ test("float sources persist across phones and retries with server-owned teammate
     kind: "float", previous: 70000, amount: 80000,
     addition: { source: "pocket", deduction: { id: randomUUID(), name: "Another business", kind: "member" } },
   } }), /Choose a teammate/);
+  await logRent(call, shiftId, deviceId);
   const closed = await call({ action: "close", shiftId, till: shiftId, countedCash: 70000 });
   assert.equal(closed.shifts.find((s) => s.id === shiftId)!.floatAdditions?.length, 2);
   assert.equal(closed.shifts.find((s) => s.id === shiftId)!.difference, 0);

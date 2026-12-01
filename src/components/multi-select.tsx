@@ -145,7 +145,7 @@ export function MultiSelect<Id extends string>({
         </div>
       )}
       {open && (
-        <PickerSheet
+        <MultiSelectSheet
           label={label}
           searchNoun={searchNoun}
           items={items}
@@ -164,7 +164,7 @@ export function MultiSelect<Id extends string>({
   );
 }
 
-function PickerSheet<Id extends string>({
+export function MultiSelectSheet<Id extends string>({
   label, searchNoun, items, picked, onChange, showThumbnails, disabled, onClose,
 }: MultiSelectProps<Id> & { searchNoun: string; onClose: () => void }) {
   const [draft, setDraft] = useState(picked);

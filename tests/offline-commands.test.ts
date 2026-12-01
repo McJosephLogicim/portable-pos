@@ -4,7 +4,7 @@ import test from "node:test";
 import { checkout, loadRegister, logExpense, mergeServer, queueCommand, retryCommand, saveCart } from "../src/lib/register-store";
 import { runCommand } from "../src/server/register";
 import type { RegisterResponse } from "../src/lib/types";
-import { shiftNow } from "./schedule";
+import { logRent, shiftNow } from "./schedule";
 
 const database = process.env.POS_TEST_DATABASE_URL;
 
@@ -24,6 +24,7 @@ test("offline opening replays the handoff the phone used even after another till
   await call({ action: "adjustTill", shiftId: previousId, deviceId, till: previousId, requestId: crypto.randomUUID(),
     change: { kind: "stock", stockId: equipment, previous: null, amount: 2, newItem: { name: "Thermos", unit: "piece" } },
   });
+  await logRent(call, previousId, deviceId);
   await mergeServer(user, await call({ action: "close", shiftId: previousId, deviceId, till: previousId,
     countedCash: 0, closingStock: { tea: 5, [equipment]: 2 },
   }));
@@ -34,6 +35,7 @@ test("offline opening replays the handoff the phone used even after another till
   const event = offline.pending[0];
   assert.ok(event.type === "command");
   await call({ action: "open", bookingId: otherId, deviceId: otherDevice, till: null, openingCash: 0, stock: { tea: 10 } });
+  await logRent(call, otherId, otherDevice);
   await call({ action: "close", shiftId: otherId, deviceId: otherDevice, till: otherId, countedCash: 0, closingStock: { tea: 9 } });
 
   const replay = () => call({ action: "offlineCommand", request: event.request });
@@ -63,7 +65,7 @@ test("an offline shift, till, catalog, sale, expense, float and close replay in 
   } });
   await saveCart(user, [{ productId: "tea", optionIds: [], quantity: 1 }]);
   const { sale } = await checkout(user, "cash", 350);
-  await logExpense(user, { label: "Cups", amount: 50, source: "till" });
+  await logExpense(user, { label: "Rent", amount: 50, source: "till" });
   const b = (await loadRegister(user)).business!;
   await queue({ action: "settings", pin, name: "Evening shop", currency: b.currency, timeZone: b.timeZone, settings: b.settings });
   await queue({ action: "close", pin, shiftId: bookingId, countedCash: 800 });
