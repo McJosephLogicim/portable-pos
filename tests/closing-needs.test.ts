@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkClosingNeeds, closingNeedItems } from "../src/lib/closing-needs";
+import { automaticClosingNeeds, checkClosingNeeds, closingNeedItems, closingNeedLabel, closingNeedsForShift } from "../src/lib/closing-needs";
 import { demoBootstrap } from "../src/lib/demo";
 import { withoutStockCosts } from "../src/lib/stock";
 import { reopenShift } from "../src/lib/reopen-shift";
@@ -9,6 +9,7 @@ import { reportText, shiftReport } from "../src/lib/report";
 import { mergeServer, queueCommand, loadRegister } from "../src/lib/register-store";
 import { runCommand } from "../src/server/register";
 import { commandBase } from "../src/lib/offline-command";
+import { makeSale } from "../src/lib/domain";
 import type { Product, StockItem } from "../src/lib/types";
 import { logRent, shiftNow } from "./schedule";
 
@@ -58,6 +59,79 @@ test("counted items from the till and current menu are needed as menu items with
   assert.deepEqual(items.map(({ id, group }) => ({ id, group })), [{ id: "bread", group: "Menu items" }, { id: "cookie", group: "Menu items" }]);
   assert.deepEqual(checkClosingNeeds(shift, [], [{ stockId: "cookie", amount: 20 }], menu),
     [{ stockId: "cookie", name: "Cookie", unit: "piece", group: "Menu items", amount: 20 }]);
+});
+
+test("automatic needs use known inventory, the 20 percent boundary, restocks, and physical closing counts", () => {
+  const shift = demoBootstrap("automatic-needs").shift!;
+  shift.menu = [];
+  shift.settings.stockItems = catalog;
+  shift.stock = { milk: 10, syrup: 5, pitcher: 1 };
+  assert.deepEqual(automaticClosingNeeds(shift, []), []);
+  const counted = { ...shift, closingStock: { milk: 2, syrup: 0 } };
+  assert.deepEqual(automaticClosingNeeds(counted, []).map(({ stockId, status, remaining }) => ({ stockId, status, remaining })),
+    [{ stockId: "milk", status: "low", remaining: 2 }, { stockId: "syrup", status: "out", remaining: 0 }]);
+  assert.deepEqual(automaticClosingNeeds({ ...shift, closingStock: { milk: 2.001 } }, []), []);
+  const { stock: _stock, ...unknown } = shift;
+  assert.deepEqual(automaticClosingNeeds(unknown, [], catalog), []);
+  const restocked = { ...shift, stock: { milk: 0 }, stockSets: [{ stockId: "milk", amount: 10, addition: true, at: shift.openedAt }] };
+  assert.equal(automaticClosingNeeds({ ...restocked, closingStock: { milk: 2 } }, [])[0].status, "low");
+  const product: Product = { id: "coffee", name: "Coffee", category: "", price: 100, groups: [], uses: [{ stockId: "milk", amount: 1 }] };
+  shift.menu = [product];
+  const sale = makeSale({ id: "milk-sale", shift, sequence: 1, cart: [{ productId: product.id, quantity: 8, optionIds: [] }], tender: "cash", received: 800, soldOut: [], createdAt: new Date().toISOString() });
+  assert.equal(automaticClosingNeeds(shift, [sale])[0].status, "low");
+  assert.deepEqual(automaticClosingNeeds(shift, [{ ...sale, reversedAt: sale.createdAt }]), []);
+  assert.deepEqual(automaticClosingNeeds({ ...shift, closingStock: { milk: 10 } }, [sale]), []);
+  const manual = checkClosingNeeds(shift, catalog, [{ stockId: "pitcher" }]);
+  assert.equal(closingNeedLabel(manual[0]), "Needed");
+  assert.deepEqual(closingNeedsForShift({ ...counted, closingNeeds: manual }, [], catalog).map((item) => item.stockId), ["milk", "syrup", "pitcher"]);
+  const duplicate = checkClosingNeeds(shift, catalog, [{ stockId: "milk" }]);
+  const merged = closingNeedsForShift({ ...counted, closingNeeds: duplicate }, [], catalog);
+  assert.equal(merged.filter((item) => item.stockId === "milk").length, 1);
+  assert.equal(merged.find((item) => item.stockId === "milk")!.status, "low");
+});
+
+test("automatic needs sync offline and refresh for late sales while preserving physical counts", { skip: !process.env.POS_TEST_DATABASE_URL }, async () => {
+  process.env.DATABASE_URL = process.env.POS_TEST_DATABASE_URL;
+  for (const physical of [false, true]) {
+    const owner = crypto.randomUUID(), pin = "4567", deviceId = crypto.randomUUID();
+    const call = (command: object) => runCommand(owner, { deviceId, pin, ...command });
+    const setup = await call({ action: "setup", name: "Automatic needed list", currency: "USD", timeZone: "UTC" });
+    await call({ action: "menu", menu: [
+      { id: "coffee", name: "Coffee", category: "Drinks", price: 100, groups: [], uses: [{ stockId: "milk", amount: 1 }] },
+      { id: "bread", name: "Bread", category: "Bakery", price: 100, groups: [], stock: true },
+    ] });
+    await call({ action: "settings", name: "Automatic needed list", currency: "USD", timeZone: "UTC", settings: { ...setup.business!.settings, stockItems: catalog } });
+    const bookingId = await shiftNow(call, pin);
+    const opened = await call({ action: "open", openingCash: 0, bookingId, stock: { milk: 10, syrup: 5, pitcher: 1, bread: 10 }, checked: [] });
+    const shift = opened.shift!;
+    const sale = (quantity: number, sequence: number, at: string) => makeSale({ id: crypto.randomUUID(), shift, sequence,
+      cart: [{ productId: "coffee", quantity, optionIds: [] }], tender: "cash", received: quantity * 100, soldOut: [], createdAt: at });
+    const first = sale(8, 1, new Date().toISOString());
+    await call({ action: "sync", till: shift.id, events: [{ type: "sale", id: first.id, shiftId: shift.id, sale: first }] });
+    await logRent(call, shift.id, deviceId);
+    await mergeServer(owner, await call({ action: "bootstrap" }));
+    const local = await queueCommand(owner, { action: "close", countedCash: 800, closingStock: { syrup: 0, bread: 2, ...(physical ? { milk: 3 } : {}) }, closingNeeds: [{ stockId: "pitcher" }], pin });
+    const pending = local.state.pending[0];
+    if (pending.type !== "command") throw Error("Expected close command");
+    const projected = local.state.shifts.find((item) => item.id === shift.id)!;
+    assert.equal(projected.closingNeeds!.find((item) => item.stockId === "milk")?.status, physical ? undefined : "low");
+    const request = { action: "offlineCommand", request: pending.request, approval: pending.approval };
+    const closed = await call(request);
+    const saved = closed.shifts.find((item) => item.id === shift.id)!;
+    assert.deepEqual(saved.closingNeeds, projected.closingNeeds);
+    assert.deepEqual((await call(request)).shifts, closed.shifts);
+    const late = sale(2, 2, saved.closedAt!);
+    const refreshed = await call({ action: "sync", till: shift.id, events: [{ type: "sale", id: late.id, shiftId: shift.id, sale: late }] });
+    const updated = refreshed.shifts.find((item) => item.id === shift.id)!;
+    assert.equal(updated.closingNeeds!.find((item) => item.stockId === "milk")?.status, physical ? undefined : "out");
+    assert.equal(updated.closingNeeds!.find((item) => item.stockId === "syrup")!.status, "out");
+    assert.equal(updated.closingNeeds!.find((item) => item.stockId === "bread")!.status, "low");
+    assert.equal(updated.closingNeeds!.find((item) => item.stockId === "pitcher")!.status, "needed");
+    const text = reportText(shiftReport(updated, refreshed.sales, refreshed.expenses ?? [], refreshed.business!), String);
+    assert.match(text, /Vanilla syrup: Out of stock/);
+    assert.match(text, /Bread: Low stock/);
+    assert.match(text, /Milk pitcher: Needed/);
+  }
 });
 
 test("closing needs survive offline replay, retries, catalog deletion and reloading the report", { skip: !process.env.POS_TEST_DATABASE_URL }, async () => {

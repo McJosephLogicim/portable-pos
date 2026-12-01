@@ -2,7 +2,7 @@
 
 import { useState, type ComponentProps } from "react";
 import { CalendarDays, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, FileText, Wallet } from "lucide-react";
-import type { Booking, ExpenseInput, RegisterState, Shift } from "@/lib/types";
+import type { Booking, ClosingNeed, ExpenseInput, RegisterState, Shift } from "@/lib/types";
 import { lastClosedShift, openingStockModel, rentExpenseProblem, shiftTotals, stockLeft, stockReplay } from "@/lib/domain";
 import type { Closing, Opening } from "@/lib/demo";
 import { shiftStock, unitText } from "@/lib/stock";
@@ -10,7 +10,7 @@ import { itemPhotos } from "@/lib/item-photos";
 import { ItemPreview } from "./item-preview";
 import { BoothPhotos } from "./booth-photos";
 import { ClosingNeeds } from "./closing-needs";
-import { checkClosingNeeds } from "@/lib/closing-needs";
+import { checkClosingNeeds, closingNeedsForShift } from "@/lib/closing-needs";
 import { shiftCurrency } from "./receipt";
 import { JoinTillSheet, ShiftDetailsSheet, TillShiftsSheet, type ScheduleProps } from "./schedule";
 import { DrawerDifference, ShiftList } from "./shift-list";
@@ -422,7 +422,7 @@ export function CloseSheet({
   const [counting, setCounting] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [closingPhotos, setClosingPhotos] = useState<string[]>([]);
-  const [needed, setNeeded] = useState<Record<string, string>>({});
+  const [needed, setNeeded] = useState<string[]>([]);
   const [photosBusy, setPhotosBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -434,9 +434,13 @@ export function CloseSheet({
   const closingStock = countedOnly(tracked.filter((i) => counting || limits.has(i.id)), counts);
   const uncounted = tracked.filter((i) => limits.has(i.id) && countOf(counts[i.id]) === undefined).length;
   const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? []);
-  const closingNeeds = Object.entries(needed).map(([stockId, amount]) => ({ stockId, amount: countOf(amount) ?? 0 }));
+  const closingNeeds = needed.map((stockId) => ({ stockId }));
   let needsProblem = "";
-  try { checkClosingNeeds(shift, state.business?.settings.stockItems, closingNeeds, state.menu); }
+  let neededItems: ClosingNeed[] = [];
+  try {
+    const manualNeeds = checkClosingNeeds(shift, state.business?.settings.stockItems, closingNeeds, state.menu);
+    neededItems = closingNeedsForShift({ ...shift, closingStock, closingNeeds: manualNeeds }, state.sales, state.business?.settings.stockItems, state.menu);
+  }
   catch (error) { needsProblem = errorText(error); }
   const closingProblem = rentProblem || (counted === undefined ? "Count the cash in the drawer first."
     : uncounted > 0 ? `Count ${uncounted === 1 ? "the last item" : `the ${uncounted} items left`} first.` : needsProblem);
@@ -511,7 +515,7 @@ export function CloseSheet({
           onChange={(id, value) => setCounts((all) => ({ ...all, [id]: value }))}
         />
       )}
-      <ClosingNeeds shift={shift} catalog={state.business?.settings.stockItems} menu={state.menu} value={needed} onChange={setNeeded} disabled={busy} />
+      <ClosingNeeds shift={shift} catalog={state.business?.settings.stockItems} menu={state.menu} needs={neededItems} added={needed} onChange={setNeeded} hasLevels={tracked.length > 0} disabled={busy} />
       <BoothPhotos value={closingPhotos} onChange={setClosingPhotos} onBusyChange={setPhotosBusy} disabled={busy} />
       {error && (
         <p className="alert" role="alert">

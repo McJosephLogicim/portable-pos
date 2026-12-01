@@ -1,5 +1,5 @@
 import { canonical } from "./offline-command";
-import { checkClosingNeeds } from "./closing-needs";
+import { checkClosingNeeds, closingNeedsForShift } from "./closing-needs";
 import { reopenShift, reopenShiftProblem } from "./reopen-shift";
 import { adjustTillCount, type TillCount } from "./till-counts";
 import { demoMenu, demoStockItems } from "./demo-menu";
@@ -435,7 +435,8 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       if (rentProblem) throw Error(rentProblem);
       const closingStock = checkClosing(shift, input.closingStock);
       const closingCount = checkCount(input.closingCount, input.countedCash);
-      const closingNeeds = checkClosingNeeds(shift, state.business?.settings.stockItems, input.closingNeeds, state.menu);
+      const manualNeeds = checkClosingNeeds(shift, state.business?.settings.stockItems, input.closingNeeds, state.menu);
+      const closingNeeds = closingNeedsForShift({ ...shift, closingStock, closingNeeds: manualNeeds }, state.sales, state.business?.settings.stockItems, state.menu);
       const { used, left } = stockReplay(shift, state.sales);
       const leftStock = Object.fromEntries(
         Object.entries({ ...left, ...closingStock }).map(([id, n]) => [id, Math.max(0, round(n))]),

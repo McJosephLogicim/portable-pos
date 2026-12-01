@@ -167,6 +167,7 @@ export function stockReplay(shift: Shift, sales: Sale[]) {
   const used: Record<string, number> = Object.fromEntries(Object.keys(left).map((id) => [id, 0]));
   /** What each item started from: the opening amount, or the first amount set mid-shift. */
   const start: Record<string, number> = { ...left };
+  const peak: Record<string, number> = { ...left };
   /** Stock items a sale found too little of since they were last set. */
   const short = new Set<string>();
   const recipes = new Map(shift.menu.map((item) => [item.id, productStockUses(item)]));
@@ -187,6 +188,7 @@ export function stockReplay(shift: Shift, sales: Sale[]) {
       left[event.set.stockId] = event.set.addition ? snap((left[event.set.stockId] ?? 0) + event.set.amount) : event.set.amount;
       used[event.set.stockId] ??= 0;
       start[event.set.stockId] ??= event.set.amount;
+      peak[event.set.stockId] = Math.max(peak[event.set.stockId] ?? 0, left[event.set.stockId]);
       short.delete(event.set.stockId);
       continue;
     }
@@ -203,7 +205,7 @@ export function stockReplay(shift: Shift, sales: Sale[]) {
         used[stockId] = snap(used[stockId] + need);
       }
   }
-  return { left, used, start, short };
+  return { left, used, start, short, peak };
 }
 
 /** How much of each stock item is still on hand this shift. */

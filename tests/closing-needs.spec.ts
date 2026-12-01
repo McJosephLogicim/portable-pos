@@ -33,10 +33,16 @@ async function fixture(page: Page, many = false) {
           ...Array.from({ length: many ? 77 : 3 }, (_, i) => ({ id: `supply-${i}`, name: `Supply ${String(i + 1).padStart(3, "0")} for the next shift`, unit: "piece", group: ["Stock", "Prep", "Equipment"][i % 3] })),
         ];
         state.business!.settings.stockItems = items;
-        state.menu.push({ id: "needed-bread", name: "Bread", category: "Bakery", price: 100, groups: [], stock: true });
+        const bread = { id: "needed-bread", name: "Bread", category: "Bakery", price: 100, groups: [], stock: true };
+        state.menu.push(bread);
         state.shift!.settings.stockItems = items;
-        state.shift!.menu = []; state.shift!.openingCash = 0;
-        state.shift!.stock = { milk: 6, syrup: 2, pitcher: 1 };
+        state.shift!.menu = [bread]; state.shift!.openingCash = 0;
+        state.shift!.stock = { milk: 10, syrup: 5, pitcher: 1, "needed-bread": 10 };
+        state.shift!.stockSets = [
+          { stockId: "milk", amount: 2, at: state.shift!.openedAt },
+          { stockId: "syrup", amount: 0, at: state.shift!.openedAt },
+          { stockId: "needed-bread", amount: 1, at: state.shift!.openedAt },
+        ];
         state.shift!.openingPhotos = []; state.shift!.closingPhotos = [];
         if (many) state.shift!.closingNeeds = items.map((item, i) => ({ stockId: item.id, name: item.name, unit: item.unit, group: item.group, amount: i + 1 }));
         state.shifts = [state.shift!]; state.sales = []; state.pending = [];
@@ -70,32 +76,36 @@ async function saveEveryPage(page: Page) {
   return total;
 }
 
-for (const width of [390, 1280]) test(`${width}px: choose existing needed items at closing, save a separate page, and view them after reload`, async ({ page, context }, testInfo) => {
+for (const width of [390, 1280]) test(`${width}px: low and out-of-stock items appear automatically without quantity entry and stay in the saved report`, async ({ page, context }, testInfo) => {
   await page.setViewportSize({ width, height: 844 });
   await fixture(page);
   await page.getByRole("button", { name: "Count drawer and close", exact: true }).click();
   const close = page.getByRole("dialog", { name: "Close shift", exact: true });
   await close.getByRole("button", { name: "Type the total", exact: true }).click();
   await close.getByRole("textbox", { name: "Cash on hand", exact: true }).fill("0");
+  await close.getByRole("textbox", { name: "How many piece of Bread", exact: true }).fill("1");
   const needed = close.getByRole("region", { name: "Needed for next shift", exact: true });
+  await expect(needed.getByText("Milk", { exact: true })).toBeVisible();
+  await expect(needed.getByText("Vanilla syrup", { exact: true })).toBeVisible();
+  await expect(needed.getByText("Bread", { exact: true })).toBeVisible();
+  await expect(needed.getByText("Milk pitcher", { exact: true })).toHaveCount(0);
+  await expect(needed.getByText("Stock · Low stock", { exact: true })).toBeVisible();
+  await expect(needed.getByText("Prep · Out of stock", { exact: true })).toBeVisible();
+  await expect(needed.getByRole("textbox")).toHaveCount(0);
+  await expect(needed.getByRole("spinbutton")).toHaveCount(0);
+  await expect(needed.getByRole("button", { name: "Remove needed Milk", exact: true })).toHaveCount(0);
   await needed.getByRole("button", { name: "Add", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Items needed", exact: true });
   const search = picker.getByRole("searchbox");
-  for (const [group, name] of [["Equipment", "Milk pitcher"], ["Stock", "Milk"], ["Prep", "Vanilla syrup"]]) {
-    await search.fill(group);
-    await picker.getByRole("button", { name: new RegExp(`^${name} `) }).click();
-    await expect(picker).toBeVisible();
-  }
-  await picker.getByRole("button", { name: "Done · 3 selected", exact: true }).click();
-  await needed.getByRole("textbox", { name: "Needed Milk in L", exact: true }).fill("0");
-  await expect(close.getByRole("button", { name: "Close shift and see report" })).toHaveAttribute("data-blocked", /quantity above 0 for Milk/);
-  await needed.getByRole("textbox", { name: "Needed Milk in L", exact: true }).fill("3.5");
-  await needed.getByRole("textbox", { name: "Needed Vanilla syrup in L", exact: true }).fill("1.5");
+  await search.fill("Equipment");
+  await picker.getByRole("button", { name: /^Milk pitcher / }).click();
+  await picker.getByRole("button", { name: "Done · 1 selected", exact: true }).click();
+  await expect(needed.getByText("Equipment · Needed", { exact: true })).toBeVisible();
   await needed.getByRole("button", { name: "Remove needed Milk pitcher", exact: true }).click();
   await expect(needed.getByText("Milk pitcher", { exact: true })).toHaveCount(0);
   await needed.getByRole("button", { name: "Add", exact: true }).click();
   await picker.getByRole("button", { name: /^Milk pitcher / }).click();
-  await picker.getByRole("button", { name: "Done · 3 selected", exact: true }).click();
+  await picker.getByRole("button", { name: "Done · 1 selected", exact: true }).click();
   await expect(picker).toBeHidden();
   await expect(page.locator(".exit-ghost")).toHaveCount(0);
   await needed.scrollIntoViewIfNeeded();
@@ -121,8 +131,9 @@ for (const width of [390, 1280]) test(`${width}px: choose existing needed items 
   await page.getByRole("button", { name: "Shifts", exact: true }).click();
   await page.getByRole("button", { name: /Needed list test/ }).click();
   const saved = page.getByRole("region", { name: "Needed for next shift", exact: true });
-  await expect(saved.getByText("3.5 L", { exact: true })).toBeVisible();
-  await expect(saved.getByText("1.5 L", { exact: true })).toBeVisible();
+  await expect(saved.getByText("Low stock", { exact: true })).toHaveCount(2);
+  await expect(saved.getByText("Out of stock", { exact: true })).toBeVisible();
+  await expect(saved.getByText("Needed", { exact: true })).toBeVisible();
   await expect(saved.getByText("Milk pitcher", { exact: true })).toBeVisible();
 });
 
@@ -138,7 +149,7 @@ test("long needed lists continue across bounded report images without dropping i
   expect(draws.every((row) => row.y >= 0 && row.y + row.height <= 900)).toBe(true);
 });
 
-test("menu stock can be requested by quantity and saved on the needed report page", async ({ page, context }) => {
+test("physical closing counts refresh automatic menu-stock needs without a requested quantity", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await fixture(page);
   await page.getByRole("button", { name: "Count drawer and close", exact: true }).click();
@@ -146,12 +157,13 @@ test("menu stock can be requested by quantity and saved on the needed report pag
   await close.getByRole("button", { name: "Type the total", exact: true }).click();
   await close.getByRole("textbox", { name: "Cash on hand", exact: true }).fill("0");
   const needed = close.getByRole("region", { name: "Needed for next shift", exact: true });
-  await needed.getByRole("button", { name: "Add", exact: true }).click();
-  const picker = page.getByRole("dialog", { name: "Items needed", exact: true });
-  await picker.getByRole("searchbox").fill("Menu items");
-  await picker.getByRole("button", { name: "Bread Menu items · piece", exact: true }).click();
-  await picker.getByRole("button", { name: "Done · 1 selected", exact: true }).click();
-  await needed.getByRole("textbox", { name: "Needed Bread in piece", exact: true }).fill("12");
+  const count = close.getByRole("textbox", { name: "How many piece of Bread", exact: true });
+  await expect(needed.getByText("Bread", { exact: true })).toBeVisible();
+  await count.fill("10");
+  await expect(needed.getByText("Bread", { exact: true })).toHaveCount(0);
+  await count.fill("0");
+  await expect(needed.getByText("Menu items · Out of stock", { exact: true })).toBeVisible();
+  await expect(needed.getByRole("textbox")).toHaveCount(0);
   await context.setOffline(true);
   await close.getByRole("button", { name: "Close shift and see report", exact: true }).click();
   const pin = page.getByRole("dialog", { name: "Owner PIN", exact: true });
@@ -167,6 +179,7 @@ test("menu stock can be requested by quantity and saved on the needed report pag
   const drawn = await page.evaluate(() => (window as unknown as { reportDraws: { text: string }[] }).reportDraws.map((row) => row.text));
   expect(drawn).toContain("Menu items");
   expect(drawn).toContain("Bread");
-  expect(drawn).toContain("12 pieces");
+  expect(drawn).toContain("Out of stock");
+  expect(drawn).not.toContain("12 pieces");
   await saveEveryPage(page);
 });

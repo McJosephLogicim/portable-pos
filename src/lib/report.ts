@@ -1,4 +1,5 @@
 import { APP_NAME } from "./app-brand";
+import { closingNeedLabel } from "./closing-needs";
 import { itemPhotos } from "./item-photos";
 import { joinLink } from "./join-link";
 import { countRows, type CashCount } from "./cash";
@@ -269,7 +270,7 @@ export function reportLines(r: ShiftReport, fmt: Format): ReportLine[] {
   }
   if (r.closingNeeds?.length) {
     out.push("", "NEEDED FOR NEXT SHIFT");
-    for (const item of r.closingNeeds) out.push(`${item.group} · ${item.name}: ${unitText(item.amount, item.unit)}`);
+    for (const item of r.closingNeeds) out.push(`${item.group} · ${item.name}: ${closingNeedLabel(item)}`);
   }
   if (r.expenses.length) {
     out.push("", "EXPENSES");

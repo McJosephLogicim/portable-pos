@@ -425,7 +425,7 @@ const command = z.discriminatedUnion("action", [
     countedCash: amount,
     closingCount: cashCount.optional(),
     closingPhotos: z.array(z.string().regex(/^\/api\/proofs\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/)).max(MAX_BOOTH_PHOTOS).optional(),
-    closingNeeds: z.array(z.object({ stockId: key, amount: z.number().positive().max(1_000_000) })).max(MAX_CLOSING_NEEDS).optional(),
+    closingNeeds: z.array(z.object({ stockId: key, amount: z.number().positive().max(1_000_000).optional() })).max(MAX_CLOSING_NEEDS).optional(),
     closingStock: counts.optional(),
     pin,
   }),

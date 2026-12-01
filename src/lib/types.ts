@@ -196,13 +196,19 @@ export interface Business {
 }
 export interface ClosingNeedInput {
   stockId: string;
-  amount: number;
+  /** Accepted for quantities saved by earlier app versions. New selections only need an id. */
+  amount?: number;
 }
 /** Item details captured at closing so the list survives catalog edits. */
 export interface ClosingNeed extends ClosingNeedInput {
+  /** Legacy reader compatibility; current automatic lists show status and remaining stock. */
+  amount: number;
   name: string;
   unit: string;
   group: string;
+  source?: "automatic" | "manual";
+  status?: "out" | "low" | "needed";
+  remaining?: number;
 }
 export interface Shift {
   soldOut?: string[];

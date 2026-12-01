@@ -620,8 +620,7 @@ export async function runCommand(
             closingStock: closingStock ?? null,
             closingCount: closingCount ?? null,
             closingPhotos: cmd.closingPhotos ?? null,
-            closingNeeds: closingNeeds?.length ? closingNeeds : null,
-            ...(await closingFigures(tx, { ...present, closingStock }, cmd.countedCash)),
+            ...(await closingFigures(tx, { ...present, closingStock, closingNeeds }, cmd.countedCash, business.settings?.stockItems, business.menu)),
           })
           .where(eq(shifts.id, shift.id));
       }

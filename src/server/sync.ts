@@ -3,7 +3,8 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { makeSale, priceLines, shiftTotals, stockReplay, totalLines, validCount } from "../lib/domain";
 import { reversalLabel } from "../lib/reversal-approval";
 import { applyStockCount, tillStockItems } from "../lib/till-counts";
-import type { ReversalEvent, Shift, StockCountEvent, StockItem, SyncIssue } from "../lib/types";
+import { closingNeedsForShift } from "../lib/closing-needs";
+import type { Product, ReversalEvent, Shift, StockCountEvent, StockItem, SyncIssue } from "../lib/types";
 import { isOnShift } from "../lib/team";
 import type { Transaction } from "./db";
 import { ensure, RegisterError } from "./errors";
@@ -62,7 +63,7 @@ export async function claimRegisterEvent(tx: Transaction, shiftId: string, id: s
 }
 
 /** The drawer difference and stock used, from everything recorded on a closed shift. */
-export async function closingFigures(tx: Transaction, shift: Shift, countedCash: number) {
+export async function closingFigures(tx: Transaction, shift: Shift, countedCash: number, catalog?: StockItem[], menu?: Product[]) {
   const sold = (await tx.select().from(sales).where(eq(sales.shiftId, shift.id))).map(presentSale);
   const spent = (await tx.select().from(expenses).where(eq(expenses.shiftId, shift.id))).map(presentExpense);
   const { expectedCash } = shiftTotals(shift, sold, spent);
@@ -75,7 +76,8 @@ export async function closingFigures(tx: Transaction, shift: Shift, countedCash:
   const leftStock = Object.keys(kept).length
     ? Object.fromEntries(Object.entries(kept).map(([id, n]) => [id, Math.max(0, Math.round(n * 1000) / 1000)]))
     : null;
-  return { difference: countedCash - expectedCash, usedStock, leftStock };
+  const closingNeeds = closingNeedsForShift(shift, sold, catalog, menu);
+  return { difference: countedCash - expectedCash, usedStock, leftStock, closingNeeds: closingNeeds.length ? closingNeeds : null };
 }
 
 async function checkStockMovement(tx: Transaction, current: Shift, event: StockCountEvent, catalog: StockItem[] | undefined) {

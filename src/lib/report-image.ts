@@ -7,6 +7,7 @@ import { round, unitText } from "./stock";
 import { leaderboardColors } from "./theme";
 import { REPORT_PAGE_HEIGHT, REPORT_EXPORT_SCALE, type ImagePages } from "./image-pages";
 import { wrapReportText } from "./report-text";
+import { closingNeedLabel } from "./closing-needs";
 
 type Format = (minor: number) => string;
 type Ctx = CanvasRenderingContext2D;
@@ -558,7 +559,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     }
     for (const [group, items] of groups) {
       const rows = items.map((item) => {
-        const amount = unitText(item.amount, item.unit);
+        const amount = closingNeedLabel(item);
         const lines = wrapReportText(item.name, (s) => width(s, font(16, 500)), CARD - P * 2 - width(amount, font(15)) - 24);
         return { amount, lines, height: Math.max(44, lines.length * 22 + 18) };
       });
