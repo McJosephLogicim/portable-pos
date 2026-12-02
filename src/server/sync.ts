@@ -250,6 +250,10 @@ export async function applyEvents(
       event.id === sale.id && sale.shiftId === shift.id,
       "This receipt couldn't be saved. It's still on this phone.",
     );
+    ensure(
+      !sale.splits || sale.splits.at(-1)!.id === sale.tender,
+      "This receipt couldn't be saved. It's still on this phone.",
+    );
     const menu = receiptMenu(shift, event);
     let priced;
     try {
@@ -262,6 +266,7 @@ export async function applyEvents(
         tender: sale.tender,
         discountId: sale.discount?.id,
         received: sale.received,
+        parts: sale.splits?.slice(0, -1).map((part) => ({ tender: part.id, amount: part.amount })),
         createdAt: sale.createdAt,
         proofs: sale.proofs,
         recorded: true,

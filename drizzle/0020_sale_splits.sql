@@ -1,0 +1,1 @@
+ALTER TABLE "portable_pos"."sales" ADD COLUMN "splits" jsonb;

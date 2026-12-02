@@ -18,8 +18,11 @@ import {
   parseMoney,
   priceLines,
   priceOrder,
+  paymentNames,
   proofsNeeded,
+  salePayments,
   saveMenuItem,
+  type SplitInput,
   stockLeft,
   totalLines,
 } from "@/lib/domain";
@@ -458,7 +461,7 @@ function Checkout({
   practice?: boolean;
   onQuantity: (index: number, value: number) => Promise<void>;
   onClear: () => void;
-  onPay: (tender: Tender, received: number, discountId?: string, proofs?: string[]) => Promise<Sale | null>;
+  onPay: (tender: Tender, received: number, discountId?: string, proofs?: string[], parts?: SplitInput[]) => Promise<Sale | null>;
   onClose: () => void;
   onReceipt: (sale: Sale) => void;
 }) {
@@ -470,6 +473,9 @@ function Checkout({
   const [method, setMethod] = useState(methods[0]?.id ?? "");
   const [discountId, setDiscountId] = useState<string | undefined>();
   const [cash, setCash] = useState("");
+  /** Earlier parts of a split payment, each with its payment photo if one was taken. */
+  const [parts, setParts] = useState<(SplitInput & { photo?: string })[]>([]);
+  const [partAmount, setPartAmount] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState<Done | null>(null);
   const [saved, setSaved] = useState<Done | null>(null);
@@ -515,16 +521,26 @@ function Checkout({
   const [idPhoto, setIdPhoto] = useState<string>();
   const discount = discounts.find((d) => d.id === discountId);
   const nonCash = Boolean(chosen && chosen.kind !== "cash");
-  const proofs = [nonCash ? payPhoto : undefined, discount?.proof ? idPhoto : undefined].filter(
+  const split = parts.length > 0;
+  const paidSoFar = parts.reduce((sum, part) => sum + part.amount, 0);
+  /** What the chosen method still has to cover. */
+  const due = total - paidSoFar;
+  const overpaid = split && due <= 0;
+  const proofs = [...parts.map((p) => p.photo), nonCash ? payPhoto : undefined, discount?.proof ? idPhoto : undefined].filter(
     (p): p is string => Boolean(p),
   );
-  const missing = chosen ? proofsNeeded(shift, chosen.id, discountId) > proofs.length : false;
+  const missing = chosen ? proofsNeeded(shift, chosen.id, discountId, parts) > proofs.length : false;
   const missingText = discount?.proof && !idPhoto
     ? `Take a photo of the ${discount.name} ID first.`
     : `Take a photo of the ${chosen?.name ?? ""} payment first.`;
   const canPay = !busy && !blocked && lines.length > 0 && !missing;
   // Why Charge can't go ahead, said when the button is tapped anyway.
-  const payRefusal = blocked ? "Remove the sold-out item to charge." : missing ? missingText : !lines.length && "The order is empty.";
+  const payRefusal = blocked
+    ? "Remove the sold-out item to charge."
+    : overpaid
+      ? "The parts cover more than the total. Remove a part."
+      : missing ? missingText : !lines.length && "The order is empty.";
+  const methodName = (id: Tender) => shift.settings.payments.find((p) => p.id === id)?.name ?? id;
 
   let typed: number | undefined;
   if (cash.trim()) {
@@ -533,6 +549,43 @@ function Checkout({
     } catch {
       /* still typing */
     }
+  }
+
+  let partTyped: number | undefined;
+  if (partAmount.trim()) {
+    try {
+      partTyped = parseMoney(partAmount, currency);
+    } catch {
+      /* still typing */
+    }
+  }
+  const partRefusal = blocked
+    ? "Remove the sold-out item to charge."
+    : !chosen ? "Pick a payment method."
+    : !partTyped ? `Enter how much was paid in ${chosen.name}.`
+    : partTyped >= due ? `That covers the rest. Take it as ${chosen.name} below.`
+    : parts.length >= 7 ? "Split the payment into 8 parts at most."
+    : chosen.proof && !payPhoto ? `Take a photo of the ${chosen.name} payment first.`
+    : false;
+
+  function addPart() {
+    if (!chosen || !partTyped || partRefusal) return;
+    const photo = nonCash ? payPhoto : undefined;
+    setParts((previous) => [...previous, { tender: chosen.id, amount: partTyped, ...(photo && { photo }) }]);
+    setPartAmount("");
+    setCash("");
+    setPayPhoto(undefined);
+    setError("");
+    buzz.tap();
+    // The rest is usually paid another way, so move on to a method that hasn't paid yet.
+    const used = new Set([...parts.map((p) => p.tender), chosen.id]);
+    const next = methods.find((m) => !used.has(m.id));
+    if (next) setMethod(next.id);
+  }
+
+  function removePart(index: number) {
+    setParts((previous) => previous.filter((_, i) => i !== index));
+    setError("");
   }
 
   function ask(received: number) {
@@ -553,10 +606,10 @@ function Checkout({
   }
 
   async function pay(received: number) {
-    if (!chosen || !canPay || saved || received < total) return;
+    if (!chosen || !canPay || overpaid || saved || received < due) return;
     setError("");
     try {
-      const sale = await onPay(chosen.id, received, discountId, proofs);
+      const sale = await onPay(chosen.id, received, discountId, proofs, split ? parts.map(({ tender, amount }) => ({ tender, amount })) : undefined);
       if (sale) {
         buzz.success();
         if (slideSound) saleSlideSound("saved");
@@ -575,7 +628,11 @@ function Checkout({
     const showChange = cash && sale.change > 0;
     const number = receiptNumber(done.shiftNumber, sale.sequence);
     const itemCount = sale.lines.reduce((n, l) => n + l.quantity, 0);
-    const resultLabel = showChange ? "Change to give" : cash ? "Exact cash, no change" : "Paid with " + sale.payment.name;
+    const cashPart = salePayments(sale).at(-1)!.amount;
+    const resultLabel = showChange
+      ? "Change to give"
+      : sale.splits ? "Paid with " + paymentNames(sale)
+      : cash ? "Exact cash, no change" : "Paid with " + sale.payment.name;
     return (
       <Sheet
         title={preview ? "Test sale complete" : "Sale complete"}
@@ -611,7 +668,7 @@ function Checkout({
               <Money value={showChange ? sale.change : sale.total} currency={currency} className="due-num" />
               <span className="hero-label">
                 {showChange
-                  ? `From ${formatMoney(sale.received, currency)} cash for ${formatMoney(sale.total, currency)}`
+                  ? `From ${formatMoney(sale.received, currency)} cash for ${formatMoney(cashPart, currency)}${sale.splits ? " of " + formatMoney(sale.total, currency) : ""}`
                   : new Intl.DateTimeFormat("en", { timeZone: state.business!.timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(sale.createdAt))}
               </span>
             </div>
@@ -630,7 +687,7 @@ function Checkout({
 
   if (review !== null && chosen) {
     const isCash = chosen.kind === "cash";
-    const change = review - total;
+    const change = review - due;
     const finishing = busy || Boolean(saved);
     return (
       <Sheet
@@ -662,7 +719,7 @@ function Checkout({
             <ConfirmSaleSlider
               preview={Boolean(preview)}
               phase={saved ? "saved" : busy ? "saving" : "idle"}
-              refusal={!finishing && (payRefusal || (review < total && "That's less than the total."))}
+              refusal={!finishing && (payRefusal || (review < due && "That's less than the total."))}
               sound={slideSound}
               onConfirm={() => void pay(review)}
             />
@@ -679,7 +736,7 @@ function Checkout({
         <div key="review" className="confirm-sale">
           <div className={`stack gap-8 confirm-main ${styles.stageFocus}`} ref={stageTarget} tabIndex={-1}>
             <p className="headline">
-              <Money value={isCash && change > 0 ? change : total} currency={currency} />{" "}
+              <Money value={isCash && change > 0 ? change : due} currency={currency} />{" "}
               <span className="g">
                 {!isCash ? "to receive in " + chosen.name + "." : change > 0 ? "change to give." : "exact, no change."}
               </span>
@@ -697,6 +754,12 @@ function Checkout({
               </span>
               <Money value={total} currency={currency} />
             </div>
+            {parts.map((part, index) => (
+              <div className="list-row" key={index}>
+                <span className="grow label">{methodName(part.tender)} paid</span>
+                <Money value={part.amount} currency={currency} className="label" />
+              </div>
+            ))}
             <div className="list-row">
               <span className="grow">{isCash ? "Cash received" : chosen.name + " received"}</span>
               <Money value={review} currency={currency} />
@@ -704,12 +767,12 @@ function Checkout({
           </div>
           {!preview && !isCash && (
             <p className="label">
-              Check that {formatMoney(total, currency)} arrived in {chosen.name} first.
+              Check that {formatMoney(due, currency)} arrived in {chosen.name} first.
             </p>
           )}
         </div>
         {blocked && <Notice tone="danger" live="assertive">An item sold out. Go back and remove it to charge.</Notice>}
-        {review < total && <Notice tone="warn" live="assertive">The total changed. Go back to review the new total.</Notice>}
+        {(review < due || overpaid) && <Notice tone="warn" live="assertive">The total changed. Go back to review the new total.</Notice>}
         {error && (
           <p className="alert" role="alert">
             {error}
@@ -719,7 +782,7 @@ function Checkout({
     );
   }
 
-  const quick = quickCash(total, currency);
+  const quick = due > 0 ? quickCash(due, currency) : [];
   return (
     <Sheet
       title={preview ? "Test checkout" : "Charge"}
@@ -736,26 +799,26 @@ function Checkout({
             className="btn block"
             disabled={busy}
             {...blockedBy(payRefusal)}
-            onClick={() => ask(total)}
+            onClick={() => ask(due)}
           >
             {missing ? "Take the photo first ·" : preview ? "Simulate payment ·" : `${chosen.name} received ·`}
-            {!busy && <Money value={total} currency={currency} />}
+            {!busy && <Money value={Math.max(0, due)} currency={currency} />}
           </button>
         ) : chosen && typed !== undefined ? (
           <button
-            className={`btn block${typed < total ? " secondary" : ""}`}
+            className={`btn block${typed < due ? " secondary" : ""}`}
             disabled={busy}
-            {...blockedBy(payRefusal || (typed < total && "That's less than the total."))}
+            {...blockedBy(payRefusal || (typed < due && (split ? "That's less than what's left." : "That's less than the total.")))}
             onClick={() => ask(typed)}
           >
-            {typed < total ? (
+            {typed < due ? (
               <>
-                Short by <Money value={total - typed} currency={currency} />
+                Short by <Money value={due - typed} currency={currency} />
               </>
-            ) : typed === total ? "Next · exact cash" : (
+            ) : typed === due ? "Next · exact cash" : (
               <>
                 Next · change{" "}
-                <Money value={typed - total} currency={currency} />
+                <Money value={typed - due} currency={currency} />
               </>
             )}
           </button>
@@ -777,8 +840,12 @@ function Checkout({
       {blocked && <Notice tone="danger" live="assertive">Remove the sold-out item to charge.</Notice>}
       <div className={`due ${styles.stageFocus}`} ref={stageTarget} tabIndex={-1}>
         <span className="stack">
-          <span className="strong">Total</span>
-          {order?.discount && (
+          <span className="strong">{split ? "Left to pay" : "Total"}</span>
+          {split ? (
+            <span className="label">
+              {formatMoney(paidSoFar, currency)} paid of {formatMoney(total, currency)}
+            </span>
+          ) : order?.discount && (
             <span className="label">
               <span className="struck">
                 {formatMoney(order.subtotal, currency)}
@@ -787,8 +854,9 @@ function Checkout({
             </span>
           )}
         </span>
-        <Money value={total} currency={currency} />
+        <Money value={split ? Math.max(0, due) : total} currency={currency} />
       </div>
+      {overpaid && <Notice tone="warn" live="assertive">The parts cover more than the new total. Remove a part.</Notice>}
       {discounts.length > 0 && (
         <details className={styles.discount} ref={discountDetails}>
           <summary>
@@ -849,6 +917,62 @@ function Checkout({
           </button>
         ))}
       </div>
+      {methods.length > 1 && !preview && (
+        <details className={styles.discount} open={split || undefined}>
+          <summary>
+            {split ? `Split payment · ${parts.length + 1} parts` : "Split payment"}
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div className={`stack gap-10 ${styles.split}`}>
+            {split && (
+              <div className="card card-list" ref={collapseOnExit}>
+                {parts.map((part, index) => {
+                  const m = shift.settings.payments.find((p) => p.id === part.tender);
+                  return (
+                    <div className="list-row" key={index + part.tender} ref={collapseOnExit}>
+                      {m && <PaymentMethodIcon method={m} size={18} />}
+                      <span className="grow ellipsis">
+                        {methodName(part.tender)}
+                        {part.photo && <span className="label"> · Photo kept</span>}
+                      </span>
+                      <Money value={part.amount} currency={currency} />
+                      <button
+                        type="button"
+                        className="round flat"
+                        aria-label={`Remove ${methodName(part.tender)} part`}
+                        disabled={busy}
+                        onClick={() => removePart(index)}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <MoneyField
+              label={chosen ? `Part paid in ${chosen.name}` : "Part paid"}
+              value={partAmount}
+              onChange={setPartAmount}
+              currency={currency}
+              help={{
+                title: "Split payment",
+                body: "When a customer pays with more than one method, enter what they paid in the picked method and add it. Then pick the next method and take the rest as usual. Cash change is worked out on the last part.",
+              }}
+            />
+            <button
+              type="button"
+              className="btn secondary block compact"
+              disabled={busy}
+              {...blockedBy(partRefusal)}
+              onClick={addPart}
+            >
+              Add part
+              {partTyped ? <> · <Money value={partTyped} currency={currency} /></> : null}
+            </button>
+          </div>
+        </details>
+      )}
       {(discount?.proof || nonCash) && (
         <div className="card card-list proofs">
           {discount?.proof && (
@@ -880,7 +1004,7 @@ function Checkout({
               data-primary={typed === undefined || typed < total ? true : undefined}
               disabled={busy}
               {...blockedBy(payRefusal)}
-              onClick={() => ask(total)}
+              onClick={() => ask(due)}
             >
               Exact
             </button>
@@ -906,7 +1030,7 @@ function Checkout({
       )}
       {!preview && chosen && chosen.kind !== "cash" && (
         <p className="label">
-          Check that {formatMoney(total, currency)} arrived in {chosen.name}.
+          Check that {formatMoney(Math.max(0, due), currency)} arrived in {chosen.name}.
         </p>
       )}
       {error && (
@@ -934,6 +1058,7 @@ export interface SellProps {
     received: number,
     discountId?: string,
     proofs?: string[],
+    parts?: SplitInput[],
   ) => Promise<Sale>;
   onAvailability: (targetId: string, soldOut: boolean) => Promise<void>;
   onReverse: (saleId: string, reason: string, pin: string) => Promise<void>;
@@ -1388,12 +1513,12 @@ export function SellScreen({
           blocked={blocked}
           onQuantity={(index, value) => setQuantity(index, value, false)}
           onClear={() => setConfirmClear(true)}
-          onPay={async (tender, received, discountId, proofs) => {
+          onPay={async (tender, received, discountId, proofs, parts) => {
             if (lock.current || pending) return null;
             lock.current = true;
             setWorking(true);
             try {
-              const sale = await onCheckout(tender, received, discountId, proofs);
+              const sale = await onCheckout(tender, received, discountId, proofs, parts);
               setPaid(true);
               return sale;
             } finally {
@@ -1505,10 +1630,10 @@ export function MenuPreview({ state, onEditMenu }: { state: RegisterState; onEdi
       online
       pending={false}
       onCart={async (next) => setCart(next)}
-      onCheckout={async (tender, received, discountId) => {
+      onCheckout={async (tender, received, discountId, _proofs, parts) => {
         const sale = makeSale({
           id: crypto.randomUUID(), shift, sequence: sales.length + 1, cart,
-          soldOut: [], tender, received, discountId, createdAt: new Date().toISOString(),
+          soldOut: [], tender, received, discountId, parts, createdAt: new Date().toISOString(),
         });
         setSales((previous) => [...previous, sale]);
         setCart([]);

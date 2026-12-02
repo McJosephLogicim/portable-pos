@@ -43,6 +43,7 @@ import { applyTheme } from "@/lib/theme";
 import { matchCode, readInviteCode, readJoinCode, SHIFT_CODE, TEAM_CODE } from "@/lib/join-link";
 import { friendlyError } from "@/lib/errors";
 import { demoAction, demoBootstrap, DEMO, type Opening, type OwnerAction } from "@/lib/demo";
+import type { SplitInput } from "@/lib/domain";
 import { prepareOffline } from "@/lib/service-worker";
 import { LoginExpired, loginDeadline } from "@/lib/login-session";
 import { commandBase, digest, exitsRegister } from "@/lib/offline-command";
@@ -823,12 +824,12 @@ export function Workspace() {
       show(key, await saveCart(key, next, state.cart)),
     );
   }
-  async function sell(tender: Tender, received: number, discountId?: string, proofs?: string[]) {
+  async function sell(tender: Tender, received: number, discountId?: string, proofs?: string[], parts?: SplitInput[]) {
     if (!state || !key) throw Error("Register unavailable.");
     setPending(true);
     try {
       const result = await locked("write-" + key, () =>
-        checkout(key, tender, received, state.cart, discountId, proofs, state.shift?.menuVersion ?? "opening"),
+        checkout(key, tender, received, state.cart, discountId, proofs, state.shift?.menuVersion ?? "opening", parts),
       );
       show(key, result.state);
       void flush();

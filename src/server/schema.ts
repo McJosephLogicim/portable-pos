@@ -127,6 +127,8 @@ export const sales = register
       payment: jsonb().$type<Sale["payment"]>(),
       received: money("received").notNull(),
       change: money("change").notNull(),
+      // Each method's share when the sale was split. Null when one method paid it all.
+      splits: jsonb().$type<NonNullable<Sale["splits"]>>(),
       reversedAt: date("reversed_at"),
       reason: text(),
       // Photos of the payment or the discount ID, stored as private images.

@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, CloudOff, Eye, EyeOff, ReceiptText, Search, X } from "lucide-react";
 import type { Booking, RegisterState, Shift } from "@/lib/types";
 import { itemPhotos } from "@/lib/item-photos";
+import { paymentNames } from "@/lib/domain";
 import { ReceiptItemPreviews } from "./item-preview";
 import { HourChart } from "./insights";
 import { bestSellers, salesByHour } from "@/lib/insights";
@@ -124,7 +125,7 @@ export function SalesScreen({
       return (
         receiptNumber(sh.number, s.sequence) +
         " " +
-        s.payment.name +
+        paymentNames(s) +
         " " +
         s.lines.map((l) => l.name).join(" ")
       )
@@ -281,7 +282,7 @@ export function SalesScreen({
                       <CloudOff size={13} strokeWidth={2} className="sync-mark" aria-label="Not synced" role="img" />
                     ) : null}
                     {multiDay ? day.format(when) + ", " : ""}
-                    {time.format(when)} · {sale.payment.name}
+                    {time.format(when)} · {paymentNames(sale)}
                     {sale.discount ? " · " + sale.discount.name : ""}
                   </span>
                 </span>

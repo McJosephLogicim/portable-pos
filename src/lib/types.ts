@@ -284,13 +284,21 @@ export interface Sale {
   total: number;
   tender: Tender;
   payment: Pick<PaymentMethod, "id" | "name" | "kind" | "icon" | "presetId">;
+  /** Cash handed over for the last part. Above the total only when change was given. */
   received: number;
   change: number;
+  /**
+   * Set when the sale was paid with more than one method, in the order they were taken.
+   * Amounts add up to the total. The last part is `payment`, and `received`/`change` belong to it.
+   */
+  splits?: SalePart[];
   reversedAt?: string;
   reason?: string;
   /** Photos of the payment or discount ID. Data URLs until they sync. */
   proofs?: string[];
 }
+/** One method's share of a split sale. */
+export type SalePart = Sale["payment"] & { amount: number };
 export interface StockCountEvent {
   type: "stockCount";
   id: string;

@@ -6,7 +6,7 @@ import { itemPhotos } from "@/lib/item-photos";
 import { ItemPreview, ReceiptItemPreviews } from "./item-preview";
 import { PaymentMethodIcon } from "./payment-method-icon";
 import { paymentAmounts } from "@/lib/report";
-import type { MethodTotal } from "@/lib/domain";
+import { paymentNames, salePayments, type MethodTotal } from "@/lib/domain";
 import { bestSellers, salesByHour } from "@/lib/insights";
 import type { Product, RegisterState } from "@/lib/types";
 import { ShiftRecordList, type ShiftRecordStatus } from "./shift-record-list";
@@ -198,7 +198,7 @@ export function SalesSheet({
                 {sale.lines.map((l) => (l.quantity > 1 ? l.quantity + "× " : "") + l.name).join(", ")}
               </span>
               <span className="label">
-                {time.format(new Date(sale.createdAt))} · {sale.payment.name}
+                {time.format(new Date(sale.createdAt))} · {paymentNames(sale)}
               </span>
             </span>
             <Money value={sale.total} currency={currency} />
@@ -277,7 +277,7 @@ export function ByPayment({ state, methods, receipts, title, currency, status, o
   const [picked, setPicked] = useState<string | null>(null);
   const active = methods.filter((method) => method.count || method.expenses);
   const method = active.find((row) => row.id === picked);
-  const sales = method ? receipts.filter((sale) => sale.payment.id === method.id) : [];
+  const sales = method ? receipts.filter((sale) => salePayments(sale).some((part) => part.id === method.id)) : [];
   return (
     <section className="stack gap-10" aria-label="By payment">
       <p className="group-title">By payment</p>

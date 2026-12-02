@@ -8,6 +8,7 @@ import type {
   ReceiptLine,
   ReceiptStockUse,
   Sale,
+  SalePart,
   Shift,
   StockItem,
   StockSet,
@@ -430,7 +431,10 @@ interface SaleInput {
   soldOut: string[];
   tender: Tender;
   discountId?: string;
+  /** What was handed over for the last part, `tender`. It covers the rest of the total. */
   received: number;
+  /** Parts paid before the last one, when the customer split the payment. */
+  parts?: SplitInput[];
   createdAt: string;
   /** Units left of stock-tracked items before this sale. */
   stock?: Record<string, number>;
@@ -443,11 +447,38 @@ interface SaleInput {
   recorded?: boolean;
 }
 
-/** How many proof photos a sale needs: one for the payment, one for the discount. */
-export function proofsNeeded(shift: Shift, tender: Tender, discountId?: string) {
-  const method = shift.settings.payments.find((p) => p.id === tender);
+/** How many proof photos a sale needs: one per payment part that asks for it, one for the discount. */
+export function proofsNeeded(shift: Shift, tender: Tender, discountId?: string, parts: SplitInput[] = []) {
   const discount = discountId ? shift.settings.discounts.find((d) => d.id === discountId) : undefined;
-  return (method?.proof ? 1 : 0) + (discount?.proof ? 1 : 0);
+  const paid = [...parts.map((p) => p.tender), tender];
+  return paid.filter((id) => shift.settings.payments.find((p) => p.id === id)?.proof).length + (discount?.proof ? 1 : 0);
+}
+
+/** An earlier part of a split payment: some of the total, paid in one method. */
+export interface SplitInput {
+  tender: Tender;
+  amount: number;
+}
+
+/** Every method a sale was paid with and how much each covered. */
+export function salePayments(sale: Pick<Sale, "payment" | "total" | "splits">): SalePart[] {
+  return sale.splits?.length ? sale.splits : [{ ...sale.payment, amount: sale.total }];
+}
+
+/** "GCash + Cash" for a split sale, the method name otherwise. */
+export function paymentNames(sale: Pick<Sale, "payment" | "total" | "splits">) {
+  return salePayments(sale).map((p) => p.name).join(" + ");
+}
+
+function salePart(method: PaymentMethod, amount: number): SalePart {
+  return {
+    id: method.id,
+    name: method.name,
+    kind: method.kind,
+    ...(method.icon && { icon: method.icon }),
+    ...(method.presetId !== undefined && { presetId: method.presetId }),
+    amount,
+  };
 }
 
 /** Subtotal, discount and total for a cart, using the shift's own discount list. */
@@ -472,10 +503,16 @@ export function makeSale(input: SaleInput): Sale {
   if ((input.shift.closedAt && !input.recorded) || !input.cart.length)
     throw Error("An open shift and at least one item are required.");
   // Methods switched off later stay in the shift snapshot so pending receipts still sync.
-  const method = input.shift.settings.payments.find(
-    (p) => p.id === input.tender,
-  );
+  const methodFor = (id: Tender) => input.shift.settings.payments.find((p) => p.id === id);
+  const method = methodFor(input.tender);
   if (!method) throw Error("That payment method isn't on this shift.");
+  const parts = (input.parts ?? []).map((part) => {
+    const found = methodFor(part.tender);
+    if (!found) throw Error("That payment method isn't on this shift.");
+    if (!Number.isSafeInteger(part.amount) || part.amount < 1) throw Error("Each part of a split payment needs an amount.");
+    return salePart(found, part.amount);
+  });
+  if (parts.length > 7) throw Error("Split the payment into 8 parts at most.");
   const recipes = new Map(input.shift.menu.map((item) => [item.id, productStockUses(item)]));
   const lines = priceLines(input.shift.menu, input.cart, input.recorded ? [] : input.soldOut).map((line) => ({
     ...line,
@@ -487,13 +524,16 @@ export function makeSale(input: SaleInput): Sale {
     lines,
     input.discountId,
   );
+  const earlier = parts.reduce((sum, part) => sum + part.amount, 0);
+  if (parts.length && earlier >= total) throw Error("The split parts cover more than the total. Remove a part.");
+  const due = total - earlier;
   if (
     !Number.isSafeInteger(input.received) ||
-    input.received < total ||
+    input.received < due ||
     input.received > 2_147_483_647
   )
     throw Error("Enter cash that covers the order total.");
-  if (method.kind !== "cash" && input.received !== total)
+  if (method.kind !== "cash" && input.received !== due)
     throw Error("Confirm the exact amount received.");
   const sale: Sale = {
     id: input.id,
@@ -505,26 +545,21 @@ export function makeSale(input: SaleInput): Sale {
     ...(discount ? { discount } : {}),
     total,
     tender: method.id,
-    payment: {
-      id: method.id,
-      name: method.name,
-      kind: method.kind,
-      ...(method.icon && { icon: method.icon }),
-      ...(method.presetId !== undefined && { presetId: method.presetId }),
-    },
+    payment: (({ amount: _, ...payment }) => payment)(salePart(method, due)),
     received: input.received,
-    change: input.received - total,
+    change: input.received - due,
+    ...(parts.length ? { splits: [...parts, salePart(method, due)] } : {}),
   };
   if (new TextEncoder().encode(JSON.stringify(sale)).length > 1_000_000)
     throw Error("This order is too large for a single receipt.");
   const proofs = input.proofs ?? [];
-  if (!input.recorded && proofs.length < proofsNeeded(input.shift, input.tender, input.discountId))
+  if (!input.recorded && proofs.length < proofsNeeded(input.shift, input.tender, input.discountId, input.parts))
     throw Error(
       discount && input.shift.settings.discounts.find((d) => d.id === discount.id)?.proof
         ? `Take a photo of the ${discount.name} ID first.`
-        : `Take a photo of the ${method.name} payment first.`,
+        : `Take a photo of the ${(parts.find((p) => methodFor(p.id)?.proof) ?? method).name} payment first.`,
     );
-  if (proofs.length) sale.proofs = proofs.slice(0, 4);
+  if (proofs.length) sale.proofs = proofs.slice(0, 8);
   return sale;
 }
 
@@ -584,16 +619,14 @@ export function totalsForRecords(payments: PaymentMethod[], sales: Sale[], expen
       result.reversed++;
       continue;
     }
-    const row = methods.get(sale.payment.id) ?? {
-      ...sale.payment,
-      amount: 0,
-      count: 0,
-      expenses: 0,
-    };
-    row.amount += sale.total;
-    row.count++;
-    methods.set(row.id, row);
-    if (sale.payment.kind === "cash") result.cash += sale.total;
+    for (const { amount, ...payment } of salePayments(sale)) {
+      const row = methods.get(payment.id) ?? { ...payment, amount: 0, count: 0, expenses: 0 };
+      row.amount += amount;
+      row.count++;
+      methods.set(row.id, row);
+      // Change comes out of the drawer, so cash only gains its share of the total.
+      if (payment.kind === "cash") result.cash += amount;
+    }
     result.total += sale.total;
     result.discounts += sale.discount?.amount ?? 0;
     result.count++;

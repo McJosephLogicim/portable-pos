@@ -102,7 +102,7 @@ function closedShift(row: typeof shifts.$inferSelect, currency: string) {
 }
 
 export function presentSale(row: typeof sales.$inferSelect): Sale {
-  const { subtotal, discount, payment, proofs, ...rest } = row;
+  const { subtotal, discount, payment, proofs, splits, ...rest } = row;
   return {
     ...rest,
     subtotal: subtotal ?? row.total,
@@ -114,6 +114,7 @@ export function presentSale(row: typeof sales.$inferSelect): Sale {
       : undefined,
     reason: row.reason ?? undefined,
     ...(proofs?.length ? { proofs } : {}),
+    ...(splits?.length ? { splits } : {}),
   };
 }
 

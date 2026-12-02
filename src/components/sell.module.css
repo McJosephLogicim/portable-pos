@@ -163,3 +163,7 @@
 @keyframes receipt-details {
   from { opacity: 0; }
 }
+
+.split {
+  margin-top: 8px;
+}

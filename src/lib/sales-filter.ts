@@ -1,5 +1,6 @@
 import type { Booking, Sale, Shift } from "./types";
 import { countFilterOptions, matchesFilters, type FilterSelection } from "./filters";
+import { salePayments } from "./domain";
 
 /** The ways the Sales page can narrow its list. Values within one are "any of"; across them, "all of". */
 export type FilterKey = "shift" | "event" | "organizer" | "place" | "item" | "payment";
@@ -53,7 +54,7 @@ export function saleFacets(
     organizer: b?.organizer ? [{ value: b.organizer.id, label: b.organizer.name }] : [],
     place: b?.place ? [{ value: b.place.name, label: b.place.name }] : [],
     item: [...items.values()],
-    payment: [{ value: sale.payment.id, label: sale.payment.name }],
+    payment: salePayments(sale).map((part) => ({ value: part.id, label: part.name })),
   };
 }
 

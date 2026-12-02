@@ -203,8 +203,8 @@ export function Onboarding({
       <SellScreen
         state={practice} status="Practice" online pending={false}
         onCart={async (cart) => setPractice(await saveCart(practiceKey, cart, practice.cart))}
-        onCheckout={async (tender, received, discount, proofs) => {
-          const result = await checkout(practiceKey, tender, received, practice.cart, discount, proofs, till.menuVersion ?? "opening");
+        onCheckout={async (tender, received, discount, proofs, parts) => {
+          const result = await checkout(practiceKey, tender, received, practice.cart, discount, proofs, till.menuVersion ?? "opening", parts);
           setPractice(result.state);
           return result.sale;
         }}

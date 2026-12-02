@@ -221,10 +221,19 @@ export function ReceiptBody({
             />
           </dd>
         </div>
-        <div className="kv">
-          <dt>Paid with</dt>
-          <dd className="row gap-6"><PaymentMethodIcon method={sale.payment} size={18} />{sale.payment.name}</dd>
-        </div>
+        {sale.splits ? sale.splits.map((part, index) => (
+          <div className="kv" key={index}>
+            <dt className="row gap-6"><PaymentMethodIcon method={part} size={18} />{part.name}</dt>
+            <dd>
+              <Money value={part.amount} currency={currency} />
+            </dd>
+          </div>
+        )) : (
+          <div className="kv">
+            <dt>Paid with</dt>
+            <dd className="row gap-6"><PaymentMethodIcon method={sale.payment} size={18} />{sale.payment.name}</dd>
+          </div>
+        )}
         {sale.payment.kind === "cash" && (
           <>
             <div className="kv">
@@ -326,7 +335,9 @@ export function ReceiptSheet({
         }
       >
         <p className="muted">
-          {sale.payment.kind === "cash"
+          {sale.splits
+            ? `Refund each part (${sale.splits.map((p) => p.name).join(", ")}) first, then record it here.`
+            : sale.payment.kind === "cash"
             ? "Hand back the cash, then record it here. It comes off the drawer total."
             : `Refund it in ${sale.payment.name} first, then record it here.`}
         </p>

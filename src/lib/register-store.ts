@@ -1,6 +1,6 @@
 import { commandBase, commandLabel, digest, exitsRegister, offlineActions, prepareCommandPhotos, type CommandEvent, type LocalAction, type OfflineRequest } from "./offline-command";
 import { isOnShift, ownerPlanActions } from "./team";
-import { checkStock, lastClosedShift, makeSale, openingStockModel, priceLines, stockLeft, totalLines } from "./domain";
+import { checkStock, lastClosedShift, makeSale, type SplitInput, openingStockModel, priceLines, stockLeft, totalLines } from "./domain";
 import { defaultSettings, legacyPayment, legacyShiftSettings } from "./settings";
 import { demoPlan } from "./demo-plan";
 import { DEMO, DEMO_PIN, demoAction, projectAction, isPracticeKey, practiceBootstrap, practiceMenu, type OwnerAction } from "./demo";
@@ -651,6 +651,7 @@ export async function checkout(
   discountId?: string,
   proofs?: string[],
   expectedMenuVersion?: string,
+  parts?: SplitInput[],
 ) {
   let sale!: Sale;
   const state = await updateRegister(key, (current) => {
@@ -676,6 +677,7 @@ export async function checkout(
       tender,
       discountId,
       received,
+      parts,
       createdAt: new Date().toISOString(),
       stock: stockLeft(shift, current.sales),
       proofs,

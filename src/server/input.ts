@@ -87,8 +87,10 @@ const sale = z.object({
   // Only the discount's id is trusted. Its amount is recomputed from the shift.
   discount: z.object({ id: key }).optional(),
   received: amount,
+  // Only each method and its amount are trusted. Names come from the shift's methods.
+  splits: z.array(z.object({ id: key, amount: amount.min(1) })).min(2).max(8).optional(),
   // Uploaded before the sale syncs, so only private image addresses arrive here.
-  proofs: z.array(z.string().regex(/^\/api\/proofs\/[0-9a-f-]{36}$/)).max(4).optional(),
+  proofs: z.array(z.string().regex(/^\/api\/proofs\/[0-9a-f-]{36}$/)).max(8).optional(),
 });
 const expense = z.object({
   id: z.uuid(),

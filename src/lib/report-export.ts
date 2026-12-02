@@ -4,6 +4,7 @@ import { reportImagePages } from "./report-image";
 import { wrapReportText as wrapReceiptText } from "./report-text";
 import type { ShiftReport } from "./report";
 import type { Business, Sale, Shift } from "./types";
+import { paymentNames } from "./domain";
 
 export interface ReceiptTextRow {
   text: string;
@@ -46,6 +47,7 @@ export function receiptExportPages(
       rows.push({ text: "Subtotal", amount: fmt(sale.subtotal) });
       wrapReceiptText(sale.discount.name, measure, 340).forEach((text, index) => rows.push({ text, ...(index === 0 ? { amount: "−" + fmt(sale.discount!.amount) } : {}) }));
     }
+    if (sale.splits) for (const part of sale.splits) rows.push({ text: part.name, amount: fmt(part.amount), muted: true });
     if (sale.payment.kind === "cash") {
       rows.push({ text: "Cash received", amount: fmt(sale.received), muted: true }, { text: "Change", amount: fmt(sale.change), muted: true });
     }
@@ -53,7 +55,7 @@ export function receiptExportPages(
       for (const text of wrapReceiptText(`Reversed · ${sale.reason || "Sale reversed"}`, measure, 460)) rows.push({ text, muted: true });
     }
     const start = pages.length;
-    const payment = wrapReceiptText(`Paid with ${sale.payment.name}${sale.reversedAt ? " · Reversed" : ""}`, measure, 460);
+    const payment = wrapReceiptText(`Paid with ${paymentNames(sale)}${sale.reversedAt ? " · Reversed" : ""}`, measure, 460);
     const top = Math.max(208, 184 + payment.length * 20);
     const detailCapacity = Math.max(1, Math.floor((776 - top) / 22));
     // Keep a readable photo area, and use any remaining space for receipt details.
@@ -188,7 +190,7 @@ export async function reportExport(
         text(fmt(sale.total), 500, 110, 20, 500, ink, "right");
         text(date.format(new Date(sale.createdAt)), 40, 144, 13, 400, muted);
         ctx.font = `500 14px ${family}`;
-        const payment = wrapReceiptText(`Paid with ${sale.payment.name}${sale.reversedAt ? " · Reversed" : ""}`, (value) => ctx.measureText(value).width, 460);
+        const payment = wrapReceiptText(`Paid with ${paymentNames(sale)}${sale.reversedAt ? " · Reversed" : ""}`, (value) => ctx.measureText(value).width, 460);
         payment.forEach((line, i) => text(line, 40, 170 + i * 20, 14, 500));
         let y = Math.max(208, 184 + payment.length * 20);
         for (const row of plan.rows) {
