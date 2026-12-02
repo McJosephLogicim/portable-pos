@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Check, ChevronLeft, ChevronRight, Copy, Download, FileText, MoreHorizontal } from "lucide-react";
-import { downloadImageFile, downloadImagePages, imageFilename, type ImagePages } from "@/lib/image-pages";
+import { downloadImageFile, downloadImagePages, imageFilename, isAppleMobile, prepareImageFiles, savesThroughShareSheet, type ImagePages } from "@/lib/image-pages";
 import { buzz, errorText, Sheet } from "./ui";
 import styles from "./report-save.module.css";
 
@@ -34,6 +34,12 @@ export function ReportSaveSheet({ title, filename, text, textPreview, build, onC
   const alive = useRef(false);
   const nextPage = useRef(0);
   const current = preview?.page === page ? preview : undefined;
+  // Phones save to the photo library through the share sheet; computers download.
+  const [share] = useState(() => savesThroughShareSheet());
+  const files = useRef<{ pages?: ReportPages; list: File[] }>({ list: [] });
+  const [ready, setReady] = useState(0);
+  const [prepare, setPrepare] = useState(0);
+  const photos = (count: number) => `${count} ${count === 1 ? "photo" : "photos"}`;
 
   useEffect(() => {
     alive.current = true;
@@ -63,8 +69,38 @@ export function ReportSaveSheet({ title, filename, text, textPreview, build, onC
     return () => { control.abort(); if (url) URL.revokeObjectURL(url); };
   }, [pages, page]);
 
+  useEffect(() => {
+    if (!pages || !share) return;
+    if (files.current.pages !== pages) files.current = { pages, list: [] };
+    const control = new AbortController();
+    setReady(files.current.list.length);
+    void prepareImageFiles(pages, filename, files.current.list, control.signal, (count) => {
+      if (!control.signal.aborted) setReady(count);
+    }).catch((error) => { if (!control.signal.aborted) setError(errorText(error)); });
+    return () => control.abort();
+  }, [pages, share, filename, prepare]);
+
+  async function shareFiles(list: File[], done: string) {
+    setError(""); setStatus("");
+    try {
+      // No await before this call: the share sheet only opens inside the tap.
+      await navigator.share({ files: list });
+      if (alive.current) { setStatus(done); buzz.success(); }
+      return true;
+    } catch (error) {
+      if (alive.current && !(error instanceof DOMException && error.name === "AbortError"))
+        setError("Your phone didn't open the share sheet. Try again.");
+      return false;
+    }
+  }
+
   async function saveAll() {
     if (!pages || saving) return;
+    if (share) {
+      if (ready < pages.count) { setError(""); setPrepare(prepare + 1); return; }
+      if (await shareFiles(files.current.list, `Shared ${photos(pages.count)}`) && alive.current) setCompleted(pages.count);
+      return;
+    }
     const control = new AbortController();
     operation.current = control;
     const start = nextPage.current === pages.count ? 0 : nextPage.current;
@@ -74,7 +110,7 @@ export function ReportSaveSheet({ title, filename, text, textPreview, build, onC
         nextPage.current = count;
         if (alive.current) setCompleted(count);
       });
-      if (alive.current) { setStatus("Downloads started"); buzz.success(); }
+      if (alive.current) { setStatus(`Saved ${photos(pages.count)} to ${isAppleMobile() ? "Files › Downloads" : "Downloads"}`); buzz.success(); }
     } catch (error) {
       if (alive.current && !control.signal.aborted) setError(errorText(error));
     } finally {
@@ -84,10 +120,12 @@ export function ReportSaveSheet({ title, filename, text, textPreview, build, onC
 
   async function saveCurrent() {
     if (!current || !pages || saving) return;
+    const name = imageFilename(filename, page, pages.count);
+    if (share) { await shareFiles([new File([current.blob], name, { type: "image/png" })], "Shared 1 photo"); return; }
     setError("");
     try {
-      await downloadImageFile(current.blob, imageFilename(filename, page, pages.count));
-      if (alive.current) setStatus("Download started");
+      await downloadImageFile(current.blob, name);
+      if (alive.current) setStatus(`Saved 1 photo to ${isAppleMobile() ? "Files › Downloads" : "Downloads"}`);
     } catch (error) { if (alive.current) setError(errorText(error)); }
   }
 
@@ -124,12 +162,14 @@ export function ReportSaveSheet({ title, filename, text, textPreview, build, onC
           <span>Saving {Math.min(completed + 1, pages!.count)} of {pages!.count}</span>
           <button type="button" className="link" onClick={() => operation.current?.abort()}>Stop</button>
         </div>}
-        <button type="button" className="btn block" disabled={(!pages && !error) || saving} onClick={() => {
+        <button type="button" className="btn block" disabled={(!pages && !error) || saving || (share && !!pages && ready < pages.count && !error)} onClick={() => {
           if (!pages) setRetry(retry + 1);
           else void saveAll();
         }}>
           <Download size={18} aria-hidden="true" />
-          {!pages ? error ? "Try again" : "Preparing…" : saving ? "Saving…" : completed === pages.count ? "Save again" : completed > 0 ? "Resume saving" : `Save ${pages.count} ${pages.count === 1 ? "photo" : "photos"}`}
+          {!pages ? error ? "Try again" : "Preparing…" : saving ? "Saving…"
+            : share && ready < pages.count ? error ? "Try again" : `Preparing ${ready} of ${pages.count}…`
+            : completed === pages.count ? "Save again" : completed > 0 ? "Resume saving" : `Save ${photos(pages.count)}`}
         </button>
         {!pages && error && <button type="button" className="link" onClick={() => void copyText()}>Copy text</button>}
         {continueLabel && <button type="button" className="btn secondary block" onClick={onClose}>{continueLabel}</button>}

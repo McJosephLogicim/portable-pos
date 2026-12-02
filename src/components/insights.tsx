@@ -264,18 +264,21 @@ function PaymentEquation({ method, currency, header = false }: {
   );
 }
 
-export function ByPayment({ state, methods, receipts, title, currency, status, onSales }: {
+export function ByPayment({ state, methods, receipts, title, currency, status, hideEmpty, onSales }: {
   state: RegisterState;
   methods: MethodTotal[];
   receipts: Receipts;
   title: string;
   currency: string;
   status?: ShiftRecordStatus;
+  /** Leave the section out until there is something to show. */
+  hideEmpty?: boolean;
   onSales?: (payment: string) => void;
 }) {
   const [all, setAll] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const active = methods.filter((method) => method.count || method.expenses);
+  if (hideEmpty && !status && !active.length) return null;
   const method = active.find((row) => row.id === picked);
   const sales = method ? receipts.filter((sale) => salePayments(sale).some((part) => part.id === method.id)) : [];
   return (

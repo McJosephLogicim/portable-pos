@@ -11,6 +11,11 @@ import {
   ChevronRight,
   FileText,
   Link2,
+  LogOut,
+  MoreHorizontal,
+  Pencil,
+  UserCog,
+  type LucideIcon,
   MapPin,
   Minus,
   Plus,
@@ -64,6 +69,7 @@ import type {
   StaffSlot,
   Tag,
 } from "@/lib/types";
+import { Menu } from "@base-ui/react/menu";
 import { SuggestInput } from "./combobox";
 import { AddMenu } from "./add-menu";
 import { ByPayment, SalesSheet, ShiftSales, shiftReceipts } from "./insights";
@@ -374,6 +380,78 @@ export function JoinTillSheet({ till, name, onClose, onJoin }: {
   );
 }
 
+/** One card for the money: the number that matters, the quota under it, then what it costs. */
+function ShiftMoney({ booking: b, profit: p, started, currency, onSales, onExpenses }: {
+  booking: Booking;
+  profit: ReturnType<typeof bookingProfit> | null;
+  started: boolean;
+  currency: string;
+  onSales: () => void;
+  onExpenses: () => void;
+}) {
+  const fmt = (n: number) => formatMoney(n, currency);
+  const breakEven = Boolean(p && !started && !p.sales);
+  const lead = !p ? "Quota" : breakEven ? "To break even" : "Sales";
+  const percent = p && b.quota > 0 ? Math.min(100, Math.round((p.sales / b.quota) * 100)) : 0;
+  const help = (
+    <Explain title={p ? "How this adds up" : "Quota"}>
+      {p && <p>Profit is sales minus salaries, earned incentives and logged expenses. It doesn't include the cost of goods.</p>}
+      {b.quota > 0 && <p>{b.incentive
+        ? <>When sales reach the {fmt(b.quota)} quota, everyone on the shift earns <strong>{fmt(b.incentive)}</strong> on top of their pay.</>
+        : <>The quota is the sales this shift aims for. No incentive is set, so reaching it doesn't change anyone's pay.</>}</p>}
+      {p && <p>Log Rent in Expenses before closing the till.</p>}
+    </Explain>
+  );
+  const amount = <Money value={!p ? b.quota : breakEven ? p.costs : p.sales} currency={currency} className="tile-num grow" />;
+  return (
+    <section className={`card ${styles.shiftMoney}`} aria-label="Money">
+      <div className={styles.moneyHead}>
+        <span className="label title-help">{lead}{help}</span>
+        {p && !breakEven ? (
+          <button type="button" className={`row gap-6 ${styles.moneyAmount}`} aria-label={`Sales ${fmt(p.sales)}`} aria-haspopup="dialog" onClick={onSales}>
+            {amount}
+            <ChevronRight size={18} className="chev" aria-hidden />
+          </button>
+        ) : <span className="row gap-6">{amount}</span>}
+      </div>
+      {b.quota > 0 && (
+        <div className="stack gap-6">
+          {p && <span className="meter" aria-label={`${percent}% of quota`}><i style={progressStyle(percent)} /></span>}
+          <span className="label">
+            {p ? (p.hit ? `Quota hit · ${fmt(b.quota)}` : `${percent}% of ${fmt(b.quota)} quota`) : null}
+            {b.incentive ? `${p ? " · " : ""}${fmt(b.incentive)} each when reached` : !p ? "No incentive" : ""}
+          </span>
+        </div>
+      )}
+      {p && (
+        <div className={`card-list ${styles.moneyRows}`}>
+          <div className="list-row">
+            <span className="grow">Salaries</span>
+            <Money value={-p.salaries} currency={currency} sign />
+          </div>
+          {p.hit && (
+            <div className="list-row">
+              <span className="grow">Incentives · {b.staff.length} people</span>
+              <Money value={-p.incentives} currency={currency} sign />
+            </div>
+          )}
+          <button type="button" className="list-row" aria-haspopup="dialog" onClick={onExpenses}>
+            <span className="grow">Expenses</span>
+            <Money value={-p.expenses} currency={currency} sign />
+            <ChevronRight size={16} className="chev" aria-hidden />
+          </button>
+          {!breakEven && (
+            <div className="list-row">
+              <span className="grow strong">{p.net >= 0 ? "Profit" : "Loss"}</span>
+              <Money value={p.net} currency={currency} className={"strong" + (p.net < 0 ? " danger" : "")} />
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function BookingSheet({
   booking: b,
   props,
@@ -430,6 +508,8 @@ function BookingSheet({
   const tillBlock = localTill ? "Close the current shift on this phone first." : null;
   const { onStart, onJoin } = props;
   const tillButton = `btn block${joinable ? " secondary" : ""}`;
+  const [action, setAction] = useState<"share" | "report" | null>(null);
+  const reopen = useReopenShift(props, state, till);
   const tillAction = onLinkTill ? (
     <button type="button" className={tillButton} disabled={busy} {...blocked(!mine && "You need to be on this shift to use its till.")} aria-haspopup="dialog" onClick={onLinkTill}>
       <Link2 size={17} aria-hidden="true" /> Add till
@@ -456,17 +536,23 @@ function BookingSheet({
       {busy ? "Joining…" : "Join shift"}
     </button>
   );
-  const staffActions = !onLinkTill && !me.owner && mine && !over && (
-    <>
-      <button className={`btn block${tillAction ? " secondary" : ""}`} disabled={busy} onClick={() => setSwitching(true)}>
-        {busy ? "Updating…" : "Change role"}
-      </button>
-      <button className="btn ghost danger block" disabled={busy} {...blocked(started && "You can only leave before the shift starts.")} onClick={() => setLeaving(mine)}>
-        Leave
-      </button>
-    </>
+  const staffMenu = !onLinkTill && !me.owner && mine && !over;
+  const reportButton = till && (
+    <button type="button" className="btn block" disabled={busy} aria-haspopup="dialog" onClick={() => setAction("report")}>
+      <FileText size={17} aria-hidden="true" /> {till.closedAt ? "Report" : "Report so far"}
+    </button>
   );
-  const hasFooterAction = Boolean(joinShiftAction || tillAction || staffActions);
+  const primary = joinShiftAction || tillAction || reportButton;
+  const menuItems: (ShiftMenuItem | false | null | undefined)[] = [
+    me.owner && { label: "Edit", icon: Pencil, onClick: onEdit },
+    till && primary !== reportButton && { label: "Report", icon: FileText, onClick: () => setAction("report") },
+    { label: "Share", icon: Share2, onClick: () => setAction("share") },
+    reopen.item,
+    staffMenu && { label: "Change role", icon: UserCog, onClick: () => setSwitching(true) },
+    staffMenu && { label: "Leave", icon: LogOut, danger: true, reason: started ? "You can only leave before the shift starts." : undefined, onClick: () => setLeaving(mine) },
+    me.owner && { label: "Delete", icon: Trash2, danger: true, reason: deleteBlock || undefined, onClick: () => setConfirmDelete(true) },
+  ];
+
 
   // Recent records are already on the register. Fetch uncached history as soon as the shift opens.
   const cachedSales = useMemo(() => shiftReceipts(state, tills), [state, tills]);
@@ -537,33 +623,40 @@ function BookingSheet({
       <Sheet
         title={title} truncateTitle
         onClose={onClose}
-        busy={busy}
-        action={me.owner && (
-          <button type="button" className="btn small secondary" disabled={busy} onClick={onEdit}>
-            Edit
-          </button>
-        )}
-        footer={hasFooterAction && (
-          <div className={styles.shiftActions}>
-            {joinShiftAction}
-            {tillAction}
-            {staffActions}
-          </div>
-        )}
+        busy={busy || reopen.busy}
+        action={<ShiftMenu items={menuItems} disabled={busy} />}
+        footer={primary && <div className={styles.shiftActions}>{primary}</div>}
       >
         <div className="stack gap-4">
-          <p className="strong">{f.long.format(new Date(b.startsAt))}</p>
+          <p className="between gap-8">
+            <span className="strong">{f.long.format(new Date(b.startsAt))}</span>
+            {runningTill ? <span className="pill good">{localTill?.id === runningTill.id ? "Live" : "Live on another phone"}</span>
+              : tillClosed && <span className="pill">Closed</span>}
+          </p>
           <p className="label">
             {f.time.format(new Date(b.startsAt))} to {f.time.format(new Date(b.endsAt))}
             {b.organizer ? " · " + b.organizer.name : ""}
           </p>
-          {runningTill && <p className="label">Started on {localTill?.id === runningTill.id ? "this device" : "another device"}</p>}
-          {tillClosed && <p className="label">Closed</p>}
         </div>
+
+        {(p || b.quota > 0) && (
+          <ShiftMoney
+            booking={b}
+            profit={p}
+            started={started}
+            currency={currency}
+            onSales={openSales}
+            onExpenses={() => {
+              buzz.tap();
+              setBreakdown("expenses");
+            }}
+          />
+        )}
+
         {b.place && (
           <div className="card place-card">
             {b.place.lat !== undefined && b.place.lon !== undefined && (
-              <MapPreview lat={b.place.lat} lon={b.place.lon} height={140} />
+              <MapPreview lat={b.place.lat} lon={b.place.lon} height={112} />
             )}
             <a className="row gap-10 place-meta" href={mapsLink(b.place)} target="_blank" rel="noreferrer">
               <MapPin size={18} strokeWidth={1.8} />
@@ -633,91 +726,6 @@ function BookingSheet({
           </div>
         </div>
 
-        {b.quota > 0 && (
-          <div className="tile">
-            <span className="between">
-              <span className="field-head">
-                Quota
-                <Explain title="Quota">
-                  <p>The sales this shift aims for.</p>
-                  <p>{b.incentive
-                    ? <>When sales reach it, everyone on the shift earns <strong>{formatMoney(b.incentive, currency)}</strong> on top of their pay.</>
-                    : "No incentive is set, so reaching it doesn't change anyone's pay."}</p>
-                  <p>The bar fills as the till sells. Incentives count against the shift's profit.</p>
-                </Explain>
-              </span>
-              {p?.hit && (
-                <span className="pill good">
-                  <Trophy size={13} /> Hit
-                </span>
-              )}
-            </span>
-            <span className="row gap-6">
-              <Money value={b.quota} currency={currency} className="tile-num" />
-            </span>
-            {p && (
-              <span className="meter" aria-label={`${Math.min(100, Math.round((p.sales / b.quota) * 100))}% of quota`}>
-                <i style={progressStyle(Math.min(100, (p.sales / b.quota) * 100))} />
-              </span>
-            )}
-            <span className="micro">
-              {b.incentive
-                ? `${formatMoney(b.incentive, currency)} each when sales reach it.`
-                : "No incentive set."}
-            </span>
-          </div>
-        )}
-
-        {p && (
-          <div className="stack gap-10">
-            <p className="group-title title-help">
-              {over ? "How it did" : started ? "So far" : "Break-even"}
-              <Explain title="Profit for this shift">
-                <p>Profit subtracts salaries, earned incentives and logged expenses from net sales. It excludes cost of goods.</p>
-                <p>Log Rent in Expenses before closing the till.</p>
-              </Explain>
-            </p>
-            <div className={`card card-list ${styles.profitRows}`}>
-              <button type="button" className="list-row" aria-haspopup="dialog" onClick={openSales}>
-                <span className="grow">Sales</span>
-                <Money value={p.sales} currency={currency} />
-                <ChevronRight size={16} className="chev" aria-hidden />
-              </button>
-              <div className="list-row">
-                <span className="grow">Salaries</span>
-                <Money value={-p.salaries} currency={currency} sign />
-              </div>
-              {p.hit && (
-                <div className="list-row">
-                  <span className="grow">Incentives · {b.staff.length} people</span>
-                  <Money value={-p.incentives} currency={currency} sign />
-                </div>
-              )}
-              <button type="button" className="list-row" aria-haspopup="dialog" onClick={() => {
-                buzz.tap();
-                setBreakdown("expenses");
-              }}>
-                <span className="grow">Expenses</span>
-                <Money value={-p.expenses} currency={currency} sign />
-                <ChevronRight size={16} className="chev" aria-hidden />
-              </button>
-              <div className="list-row">
-                <span className="grow strong">
-                  {!started && !p.sales ? "Sales needed to cover costs" : p.net >= 0 ? "Profit" : "Loss"}
-                </span>
-                {!started && !p.sales ? (
-                  <Money value={p.costs} currency={currency} className="strong" />
-                ) : (
-                  <span className={"row gap-6 strong" + (p.net < 0 ? " danger" : "")}>
-                    <span className={"dot " + (p.net >= 0 ? "success" : "danger")} />
-                    <Money value={p.net} currency={currency} />
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
         <ShiftSales
           state={state}
           shiftIds={tills}
@@ -735,27 +743,20 @@ function BookingSheet({
             currency={paymentSettings?.currency ?? currency}
             title={title}
             status={salesStatus ?? expenseHistory.status}
+            hideEmpty
             onSales={salesHistory.records ? undefined : (payment) => props.onSales({ filter: { shift: [b.id], payment: [payment] } })}
           />
         )}
+        {till && <><SavedClosingNeeds needs={till.closingNeeds} /><ShiftBoothPhotos shift={till} /></>}
 
-        {error && (
+        {(error || reopen.error) && (
           <p className="alert" role="alert">
-            {error}
+            {error || reopen.error}
           </p>
         )}
-        <ShiftSheetActions
-          props={props}
-          state={state}
-          title={title}
-          till={till}
-          primaryReport={Boolean(till && !hasFooterAction)}
-          shareText={() => scheduledShiftText(b, business, title, location.origin)}
-          busy={busy}
-          onDelete={me.owner ? () => setConfirmDelete(true) : undefined}
-          deleteBlock={deleteBlock}
-        />
       </Sheet>
+      {action === "share" && <ShareShift text={scheduledShiftText(b, business, title, location.origin)} onClose={() => setAction(null)} />}
+      {action === "report" && till && <ReportSheet shift={till} state={state} business={business} onDismiss={() => setAction(null)} />}
       {breakdown === "sales" && (
         <SalesSheet
           state={state}
@@ -1442,89 +1443,75 @@ function ShareShift({ text, onClose }: { text: string; onClose: () => void }) {
   );
 }
 
-function ShiftSheetActions({ props, state, title, till, shareText, busy, onDelete, deleteBlock, primaryReport = false }: {
-  props: Pick<ScheduleProps, "onAction" | "onSaved" | "online" | "demo">;
-  state: RegisterState;
-  title: string;
-  till?: Shift;
-  shareText: () => string;
-  busy?: boolean;
-  onDelete?: () => void;
-  deleteBlock?: Reason;
-  primaryReport?: boolean;
-}) {
-  const [action, setAction] = useState<"share" | "report" | null>(null);
+type ShiftMenuItem = { label: string; icon: LucideIcon; onClick: () => void; danger?: boolean; reason?: Reason };
+
+/** Everything that isn't the shift's next step lives in one menu beside the title. */
+function ShiftMenu({ items, disabled }: { items: (ShiftMenuItem | false | null | undefined)[]; disabled?: boolean }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [host, setHost] = useState<HTMLDialogElement>();
+  const shown = items.filter((item): item is ShiftMenuItem => Boolean(item));
+  if (!shown.length) return null;
   return (
-    <>
-      {till && <><SavedClosingNeeds needs={till.closingNeeds} /><ShiftBoothPhotos shift={till} /></>}
-      {till?.closedAt && <ReopenShiftButton props={props} state={state} till={till} />}
-      <div className={styles.shiftActions} role="group" aria-label="Shift actions">
-        <button type="button" className={`btn compact${primaryReport ? "" : " secondary"}`} disabled={busy} aria-haspopup="dialog" onClick={() => setAction("report")}>
-          <FileText size={17} aria-hidden="true" />
-          Report
-        </button>
-        <button type="button" className="btn secondary compact" disabled={busy} aria-haspopup="dialog" onClick={() => {
-          buzz.tap();
-          setAction("share");
-        }}>
-          <Share2 size={17} aria-hidden="true" />
-          Share
-        </button>
-        {onDelete && (
-          <button type="button" className="btn secondary danger-text compact" disabled={busy} {...blocked(deleteBlock)} aria-haspopup="dialog" onClick={onDelete}>
-            <Trash2 size={17} aria-hidden="true" /> Delete
-          </button>
-        )}
-      </div>
-      {action === "share" && <ShareShift text={shareText()} onClose={() => setAction(null)} />}
-      {action === "report" && (till ? (
-        <ReportSheet shift={till} state={state} business={state.business!} onDismiss={() => setAction(null)} />
-      ) : (
-        <Sheet truncateTitle title={`${title} report`} onClose={() => setAction(null)}>
-          <EmptyState pose="close" object="checklistClipboard" title="No till report is available for this shift." text="A report appears once a till is linked to the shift." />
-        </Sheet>
-      ))}
-    </>
+    <Menu.Root modal={false} onOpenChange={(open) => {
+      if (!open) return;
+      buzz.tap();
+      setHost(trigger.current?.closest("dialog") ?? undefined);
+    }}>
+      <Menu.Trigger ref={trigger} className="round flat" aria-label="Shift options" disabled={disabled}>
+        <MoreHorizontal size={20} aria-hidden="true" />
+      </Menu.Trigger>
+      <Menu.Portal container={host}>
+        <Menu.Positioner className="add-menu-positioner" align="end" sideOffset={8} positionMethod="fixed">
+          <Menu.Popup className="add-menu-popup">
+            {shown.map(({ label, icon: Icon, onClick, danger, reason }) => (
+              <Menu.Item key={label} className={danger ? "danger-text" : undefined} aria-disabled={reason ? true : undefined}
+                closeOnClick={!reason} onClick={(event) => {
+                  if (reason) reject(event.currentTarget, reason);
+                  else onClick();
+                }}>
+                <Icon size={18} aria-hidden="true" /> {label}
+              </Menu.Item>
+            ))}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }
 
-function ReopenShiftButton({ props, state, till }: {
-  props: Pick<ScheduleProps, "onAction" | "onSaved" | "online" | "demo">;
-  state: RegisterState;
-  till: Shift;
-}) {
+function useReopenShift(props: Pick<ScheduleProps, "onAction" | "onSaved" | "online" | "demo">, state: RegisterState, till?: Shift) {
   const withPin = usePin();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const booking = state.bookings?.find((entry) => entry.id === till.bookingId);
-  if (!state.me?.owner && !isOnShift(booking, state.me?.memberId)) return null;
-  const reason = reopenShiftProblem(till, state.business!, booking)
+  const booking = till && state.bookings?.find((entry) => entry.id === till.bookingId);
+  const allowed = Boolean(till?.closedAt) && Boolean(state.me?.owner || isOnShift(booking, state.me?.memberId));
+  const reason = till && allowed ? (reopenShiftProblem(till, state.business!, booking)
     || (!booking && "Restore this shift's schedule before reopening its till.")
     || (!props.demo && !props.online && "Connect and sync this register before reopening a shift.")
-    || (state.shift && !state.shift.closedAt && "Close the current shift on this phone before reopening another.");
-  return (
-    <div className="stack gap-8">
-      <button type="button" className="btn secondary block" disabled={busy} {...blocked(reason)} aria-haspopup="dialog" onClick={async () => {
-        setBusy(true);
-        setError("");
-        try {
-          const done = await withPin((pin) => props.onAction({ action: "reopen", shiftId: till.id, closedAt: till.closedAt!, pin }));
-          if (done) {
-            props.onSaved("Shift reopened");
-            buzz.success();
-          }
-        } catch (error) {
-          setError(errorText(error));
-          buzz.error();
-        } finally {
-          setBusy(false);
+    || (state.shift && !state.shift.closedAt && "Close the current shift on this phone before reopening another.")) : null;
+  const item: ShiftMenuItem | null = till && allowed ? {
+    label: busy ? "Reopening…" : "Reopen shift",
+    icon: RotateCcw,
+    reason: reason || undefined,
+    onClick: async () => {
+      if (busy) return;
+      setBusy(true);
+      setError("");
+      try {
+        const done = await withPin((pin) => props.onAction({ action: "reopen", shiftId: till.id, closedAt: till.closedAt!, pin }));
+        if (done) {
+          props.onSaved("Shift reopened");
+          buzz.success();
         }
-      }}>
-        <RotateCcw size={17} aria-hidden="true" /> {busy ? "Reopening…" : "Reopen shift"}
-      </button>
-      {error && <p className="alert" role="alert">{error}</p>}
-    </div>
-  );
+      } catch (error) {
+        setError(errorText(error));
+        buzz.error();
+      } finally {
+        setBusy(false);
+      }
+    },
+  } : null;
+  return { item, busy, error };
 }
 
 function ShareSchedule({
@@ -1718,9 +1705,27 @@ function TillDetailsSheet({ till, props, onClose }: { till: Shift; props: Schedu
   const currency = shiftCurrency(till, business);
   const totals = shiftTotals(till, state.sales, state.expenses);
   const receipts = shiftReceipts(state, [till.id]);
+  const [action, setAction] = useState<"share" | "report" | null>(null);
+  const reopen = useReopenShift(props, state, till);
+  const shareText = [
+    `${business.name} — ${title}`,
+    `${date} · ${hours}`,
+    till.openedBy ? `Opened by ${till.openedBy}` : "",
+  ].filter(Boolean).join("\n");
   return (
     <>
-      <Sheet title={title} truncateTitle onClose={onClose}>
+      <Sheet
+        title={title}
+        truncateTitle
+        onClose={onClose}
+        busy={reopen.busy}
+        action={<ShiftMenu items={[{ label: "Share", icon: Share2, onClick: () => setAction("share") }, reopen.item]} />}
+        footer={
+          <button type="button" className="btn block" aria-haspopup="dialog" onClick={() => setAction("report")}>
+            <FileText size={17} aria-hidden="true" /> {till.closedAt ? "Report" : "Report so far"}
+          </button>
+        }
+      >
         <div className="stack gap-4">
           <p className="strong">{date}</p>
           <p className="label">{hours}{till.openedBy ? ` · ${till.openedBy}` : ""}</p>
@@ -1752,21 +1757,15 @@ function TillDetailsSheet({ till, props, onClose }: { till: Shift; props: Schedu
           receipts={receipts}
           currency={currency}
           title={title}
+          hideEmpty
           onSales={(payment) => onSales({ filter: { shift: [shiftKey(till)], payment: [payment] } })}
         />
-        <ShiftSheetActions
-          props={props}
-          state={state}
-          title={title}
-          till={till}
-          primaryReport
-          shareText={() => [
-            `${business.name} — ${title}`,
-            `${date} · ${hours}`,
-            till.openedBy ? `Opened by ${till.openedBy}` : "",
-          ].filter(Boolean).join("\n")}
-        />
+        <SavedClosingNeeds needs={till.closingNeeds} />
+        <ShiftBoothPhotos shift={till} />
+        {reopen.error && <p className="alert" role="alert">{reopen.error}</p>}
       </Sheet>
+      {action === "share" && <ShareShift text={shareText} onClose={() => setAction(null)} />}
+      {action === "report" && <ReportSheet shift={till} state={state} business={business} onDismiss={() => setAction(null)} />}
       {showSales && (
         <SalesSheet
           state={state}

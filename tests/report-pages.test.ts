@@ -138,3 +138,25 @@ test("Stop cancels before the next photo and preserves progress", async () => {
   assert.equal(completed, 2);
   assert.equal(imageFilename("Market / Shift", 100000, 100001), "Market - Shift-page-100001.png");
 });
+
+test("phones save through the share sheet and computers download", async () => {
+  const { savesThroughShareSheet } = await import("../src/lib/image-pages");
+  const canShare = (data?: ShareData) => Boolean(data?.files?.length);
+  const iphone = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)", platform: "iPhone", maxTouchPoints: 5, canShare };
+  const ipad = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", platform: "MacIntel", maxTouchPoints: 5, canShare };
+  const android = { userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8)", platform: "Linux armv8l", maxTouchPoints: 5, canShare };
+  const mac = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", platform: "MacIntel", maxTouchPoints: 0, canShare };
+  assert.equal(savesThroughShareSheet(iphone), true);
+  assert.equal(savesThroughShareSheet(ipad), true);
+  assert.equal(savesThroughShareSheet(android), true);
+  assert.equal(savesThroughShareSheet(mac), false);
+  assert.equal(savesThroughShareSheet({ ...iphone, canShare: undefined }), false);
+  assert.equal(savesThroughShareSheet({ ...iphone, canShare: () => false }), false);
+});
+
+test("photo file names stay plain so phones keep the .png", () => {
+  assert.equal(imageFilename("Legazpi Sunday Market • Day 1", 0, 3), "Legazpi Sunday Market - Day 1-page-0001.png");
+  assert.equal(imageFilename("Shift 1 · Dec 2", 1, 3), "Shift 1 - Dec 2-page-0002.png");
+  assert.equal(imageFilename("Café Niño", 0, 1), "Cafe Nino-page-0001.png");
+  assert.equal(imageFilename("•••", 0, 1), "Report-page-0001.png");
+});

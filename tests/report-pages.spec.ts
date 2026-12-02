@@ -251,3 +251,78 @@ for (const [receiptLines, photos] of [[9, 1], [20, 2]]) test(`a ${receiptLines}-
   await downloadsFrom(page, photos + 1, () => sheet.getByRole("button", { name: `Save ${photos + 1} photos`, exact: true }).click());
   await exported[1].saveAs(testInfo.outputPath("receipt-details-hd-export.png"));
 });
+
+test("on a computer, Save says where the photos went", async ({ page }) => {
+  const sheet = await openReport(page, { photos: 1 });
+  const count = await pageCount(sheet);
+  await downloadsFrom(page, count, () => sheet.getByRole("button", { name: `Save ${count} photos`, exact: true }).click());
+  await expect(sheet.getByRole("status").filter({ hasText: `Saved ${count} photos to Downloads` })).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1" });
+
+  async function stubShare(page: Page, outcome: "save" | "cancel" = "save") {
+    await page.addInitScript((outcome) => {
+      const calls: { names: string[]; types: string[]; sizes: number[]; heights: number[]; activated: boolean }[] = [];
+      Object.assign(window, { shareCalls: calls });
+      Object.defineProperty(navigator, "canShare", { configurable: true, value: (data: ShareData) => Boolean(data.files?.length) });
+      Object.defineProperty(navigator, "share", { configurable: true, value: async (data: ShareData) => {
+        const files = data.files ?? [];
+        // The share sheet only opens while the tap is still active, as on iPhone.
+        const activated = navigator.userActivation.isActive;
+        const heights = await Promise.all(files.map(async (file) => new DataView(await file.slice(16, 24).arrayBuffer()).getUint32(4)));
+        calls.push({ names: files.map((f) => f.name), types: files.map((f) => f.type), sizes: files.map((f) => f.size), heights, activated });
+        if (outcome === "cancel") throw new DOMException("Share canceled", "AbortError");
+      } });
+    }, outcome);
+  }
+  const shareCalls = (page: Page) => page.evaluate(() => (window as unknown as { shareCalls: { names: string[]; types: string[]; sizes: number[]; heights: number[]; activated: boolean }[] }).shareCalls);
+
+  test("Save hands every report photo to the share sheet in one tap, with no downloads", async ({ page }) => {
+    await stubShare(page);
+    const sheet = await openReport(page, { photos: 15, native: true });
+    const count = await pageCount(sheet);
+    const downloads: string[] = [];
+    page.on("download", (download) => downloads.push(download.suggestedFilename()));
+    const save = sheet.getByRole("button", { name: `Save ${count} photos`, exact: true });
+    await expect(save).toBeEnabled({ timeout: 30000 });
+    await save.click();
+    await expect(sheet.getByRole("status").filter({ hasText: `Shared ${count} photos` })).toBeVisible();
+    const calls = await shareCalls(page);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].activated).toBe(true);
+    expect(calls[0].names).toEqual(Array.from({ length: count }, (_, i) => expect.stringMatching(new RegExp(`page-${String(i + 1).padStart(4, "0")}\\.png$`))));
+    expect(calls[0].types.every((type) => type === "image/png")).toBe(true);
+    expect(calls[0].heights.every((height) => height === 2700)).toBe(true);
+    expect(downloads).toHaveLength(0);
+    await expect(sheet.getByRole("button", { name: "Save again", exact: true })).toBeEnabled();
+  });
+
+  test("closing the share sheet saves nothing and claims nothing", async ({ page }) => {
+    await stubShare(page, "cancel");
+    const sheet = await openReport(page, { photos: 1, native: true });
+    const count = await pageCount(sheet);
+    const save = sheet.getByRole("button", { name: `Save ${count} photos`, exact: true });
+    await expect(save).toBeEnabled({ timeout: 30000 });
+    await save.click();
+    await expect.poll(async () => (await shareCalls(page)).length).toBe(1);
+    await expect(sheet.getByRole("alert")).toHaveCount(0);
+    await expect(sheet.getByText(/Shared|Saved/)).toHaveCount(0);
+    await expect(save).toBeEnabled();
+  });
+
+  test("Save this photo shares just the page on screen", async ({ page }) => {
+    await stubShare(page);
+    const sheet = await openReport(page, { photos: 2, native: true });
+    await sheet.getByRole("button", { name: "Next report page" }).click();
+    await expect(sheet.locator(".report-preview img")).toBeVisible();
+    await sheet.getByRole("button", { name: "Report options", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Save this photo", exact: true }).click();
+    await expect(sheet.getByRole("status").filter({ hasText: "Shared 1 photo" })).toBeVisible();
+    const calls = await shareCalls(page);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].names).toEqual([expect.stringMatching(/page-0002\.png$/)]);
+    expect(calls[0].activated).toBe(true);
+  });
+});

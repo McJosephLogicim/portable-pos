@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, Download, Share2 } from "lucide-react";
+import { safeFileStem } from "@/lib/image-pages";
 import { buzz, errorText, Sheet } from "./ui";
 import styles from "./operations.module.css";
 
@@ -90,7 +91,7 @@ export function ImageShareSheet({
   const [done, setDone] = useState("");
   const [sharing, setSharing] = useState(false);
   const details = useRef<HTMLDetailsElement>(null);
-  const name = filename.replace(/[\\/:*?"<>|]/g, "-") + ".png";
+  const name = safeFileStem(filename) + ".png";
 
   useEffect(() => {
     let live = true;

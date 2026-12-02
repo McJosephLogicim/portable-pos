@@ -4056,3 +4056,6 @@ html {
     height: 32px;
   }
 }
+.add-menu-popup [role="menuitem"].danger-text {
+  color: var(--danger);
+}

@@ -7,6 +7,14 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 type StaffAccess = "member" | "co-owner" | "owner";
 
+/** Opens a shift sheet's ⋯ menu and returns the item, or the list of items. */
+async function shiftMenu(details: Locator) {
+  await details.getByRole("button", { name: "Shift options", exact: true }).click();
+  const menu = details.page().getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
 async function seedTill(
   page: Page,
   withShifts: boolean,
@@ -139,16 +147,20 @@ test("reopen today's closed shift with the owner PIN and keep its sales after re
   await page.getByRole("button", { name: "Shifts", exact: true }).click();
   await page.getByRole("button", { name: /Closed market/ }).click();
   const details = page.getByRole("dialog", { name: /^Closed market/ });
-  await details.getByRole("button", { name: "Reopen shift", exact: true }).click();
+  await (await shiftMenu(details)).getByRole("menuitem", { name: "Reopen shift", exact: true }).click();
   const pin = page.getByRole("dialog", { name: "Owner PIN", exact: true });
   await expect(pin).toBeVisible();
   await pin.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(details.getByRole("button", { name: "Reopen shift", exact: true })).toBeEnabled();
-  await details.getByRole("button", { name: "Reopen shift", exact: true }).click();
+  const reopen = (await shiftMenu(details)).getByRole("menuitem", { name: "Reopen shift", exact: true });
+  await expect(reopen).not.toHaveAttribute("aria-disabled", "true");
+  await reopen.click();
   for (const digit of "1234") await pin.getByRole("button", { name: digit, exact: true }).click();
   await pin.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(pin).toBeHidden();
-  await expect(details.getByRole("button", { name: "Reopen shift", exact: true })).toHaveCount(0);
+  const menu = await shiftMenu(details);
+  await expect(menu.getByRole("menuitem", { name: "Reopen shift", exact: true })).toHaveCount(0);
+  await details.getByRole("button", { name: "Shift options", exact: true }).click();
+  await expect(menu).toBeHidden();
   await details.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "Till", exact: true }).click();
   await expect(page.getByRole("button", { name: "Count drawer and close", exact: true })).toBeVisible();
@@ -167,7 +179,7 @@ test("a closed shift cannot reopen after midnight in the business timezone", asy
   await page.getByRole("button", { name: /^Past shifts/ }).click();
   await page.getByRole("button", { name: /Closed market/ }).click();
   const details = page.getByRole("dialog", { name: /^Closed market/ });
-  const reopen = details.getByRole("button", { name: "Reopen shift", exact: true });
+  const reopen = (await shiftMenu(details)).getByRole("menuitem", { name: "Reopen shift", exact: true });
   await expect(reopen).toHaveAttribute("aria-disabled", "true");
   await reopen.click({ force: true });
   await expect(page.getByRole("dialog", { name: "Owner PIN", exact: true })).toHaveCount(0);
@@ -209,37 +221,16 @@ test("Starting a shift is the only primary action when a member can also change 
   const primary = details.locator("button.btn:not(.secondary, .ghost, .destructive)");
   await expect(primary).toHaveCount(1);
   await expect(primary).toHaveText("Start shift");
-  await expect(details.getByRole("button", { name: "Change role" })).toHaveClass(/\bsecondary\b/);
-  await expect(details.getByRole("button", { name: "Leave", exact: true })).toHaveClass(/\bghost\b/);
-  const footerButtons = details.locator(".sheet-foot").getByRole("button");
-  await expect(footerButtons).toHaveText(["Start shift", "Change role", "Leave"]);
-  const footerRows = await footerButtons.evaluateAll((buttons) =>
-    new Set(buttons.map((button) => button.getBoundingClientRect().top)).size,
-  );
-  expect(footerRows).toBe(3);
-  await page.setViewportSize({ width: 768, height: 844 });
-  await expect.poll(() => footerButtons.evaluateAll((buttons) => {
-    const positions = buttons.map((button) => button.getBoundingClientRect());
-    const [primary, secondary, tertiary] = positions;
-    return primary.top === secondary.top && secondary.top === tertiary.top &&
-      primary.left < secondary.left && secondary.left < tertiary.left;
-  })).toBe(true);
-  await page.setViewportSize({ width: 320, height: 780 });
-
-  const actions = details.getByRole("group", { name: "Shift actions" });
-  const share = actions.getByRole("button", { name: "Share", exact: true });
-  const report = actions.getByRole("button", { name: "Report", exact: true });
-  for (const button of [share, report]) {
-    await expect(button).toHaveClass(/\bbtn\b.*\bsecondary\b/);
-    await expect(button).not.toHaveClass(/\blist-row\b/);
-  }
-  await share.click();
+  await expect(details.locator(".sheet-foot").getByRole("button")).toHaveText(["Start shift"]);
+  // Everything else is one tap away in the ⋯ menu, so the sheet has a single next step.
+  const menu = await shiftMenu(details);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Share", "Change role", "Leave"]);
+  await menu.getByRole("menuitem", { name: "Share", exact: true }).click();
   const shareSheet = page.getByRole("dialog", { name: "Share this shift" });
   await expect(shareSheet.locator("button.btn:not(.secondary)")).toHaveText("Copy");
   await shareSheet.getByRole("button", { name: "Close", exact: true }).click();
-  await report.click();
-  const reportSheet = page.getByRole("dialog", { name: /^Atrium.*report$/ });
-  await expect(reportSheet.getByText("No till report is available for this shift.")).toBeVisible();
+  await (await shiftMenu(details)).getByRole("menuitem", { name: "Change role", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: /role/i }).last()).toBeVisible();
 });
 
 test("Opening and closing tills can review stock, with expenses available after opening", async ({ page }) => {
@@ -557,7 +548,7 @@ test("Delete shakes and shows an error for an open till on both Shifts and Till"
   await seedTill(page, true, false, { linked: true });
   const reason = "Close the till before deleting this shift.";
   const details = page.getByRole("dialog", { name: /^Atrium/ });
-  const remove = details.getByRole("button", { name: "Delete", exact: true });
+  const remove = page.getByRole("menuitem", { name: "Delete", exact: true });
   const toast = page.locator(".toast:not(.exit-ghost)");
 
   for (const tab of ["Till", "Shifts"] as const) {
@@ -567,9 +558,10 @@ test("Delete shakes and shows an error for an open till on both Shifts and Till"
     const entry = tab === "Till" ? page.getByRole("button", { name: /^Selling for Atrium/ })
       : page.getByRole("article").filter({ hasText: "Atrium" }).getByRole("button");
     await entry.click();
-    await expect(remove).toHaveClass(/\bbtn\b.*\bdanger-text\b/);
+    await shiftMenu(details);
+    await expect(remove).toHaveClass(/\bdanger-text\b/);
     await expect(remove).toHaveAttribute("aria-disabled", "true");
-    const feedback = await remove.evaluate((button: HTMLButtonElement) => {
+    const feedback = await remove.evaluate((button: HTMLElement) => {
       button.click();
       const frames = button.getAnimations().flatMap((animation) => (animation.effect as KeyframeEffect).getKeyframes());
       return {
@@ -581,6 +573,8 @@ test("Delete shakes and shows an error for an open till on both Shifts and Till"
     await expect(toast).toContainText(reason);
     await expect(page.getByRole("dialog", { name: "Delete shift?" })).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "Owner PIN" })).toHaveCount(0);
+    await details.getByRole("button", { name: "Shift options", exact: true }).click();
+    await expect(remove).toBeHidden();
     await details.getByRole("button", { name: "Close", exact: true }).click();
   }
   await page.getByRole("button", { name: "Till", exact: true }).click();
@@ -599,14 +593,12 @@ test("Today and the Till picker reuse shift details and link only after confirma
   const todayCard = await today.innerText();
   const details = page.getByRole("dialog", { name: "Atrium • Nov 21 • Shift 1", exact: true });
   await today.getByRole("button", { name: /Atrium/ }).click();
-  const actions = details.getByRole("group", { name: "Shift actions" }).getByRole("button");
-  await expect(actions).toHaveText(["Report", "Share", "Delete"]);
-  const actionRows = () =>
-    actions.evaluateAll((buttons) => new Set(buttons.map((button) => button.getBoundingClientRect().top)).size);
-  await expect.poll(actionRows).toBe(3);
-  await page.setViewportSize({ width: 768, height: 844 });
-  await expect.poll(actionRows).toBe(1);
-  await page.setViewportSize({ width: 390, height: 844 });
+  // No till yet, so there is no report to offer.
+  await expect(details.getByRole("button", { name: /^Report/ })).toHaveCount(0);
+  const actions = (await shiftMenu(details)).getByRole("menuitem");
+  await expect(actions).toHaveText(["Edit", "Share", "Delete"]);
+  await details.getByRole("button", { name: "Shift options", exact: true }).click();
+  await expect(actions).toHaveCount(0);
 
   const peopleRow = details.getByRole("button", { name: /Ana Cruz.*Cashier/ });
   const addPerson = details.getByRole("button", { name: "Add someone", exact: true });
@@ -614,12 +606,12 @@ test("Today and the Till picker reuse shift details and link only after confirma
   await expect(addPerson).toHaveClass("list-row");
   await expect(addPerson).toHaveText("Add");
   await expect(peopleRow.locator("..").getByRole("button", { name: "Add someone" })).toHaveCount(1);
-  await actions.getByText("Share", { exact: true }).click();
+  await (await shiftMenu(details)).getByRole("menuitem", { name: "Share", exact: true }).click();
   const share = page.getByRole("dialog", { name: "Share this shift" });
   await expect(share.getByText(/View shift:/)).toBeVisible();
   await expect(share.locator("pre")).toHaveText(/POP POS$/);
   await share.getByRole("button", { name: "Close", exact: true }).click();
-  await details.getByRole("button", { name: "Delete", exact: true }).click();
+  await (await shiftMenu(details)).getByRole("menuitem", { name: "Delete", exact: true }).click();
   await page.getByRole("dialog", { name: "Delete shift?" }).getByRole("button", { name: "Cancel" }).click();
   await details.getByRole("button", { name: "Close", exact: true }).click();
 
@@ -637,11 +629,8 @@ test("Today and the Till picker reuse shift details and link only after confirma
   const choice = shifts.getByRole("article").filter({ hasText: "Atrium" });
   expect(await choice.innerText()).toBe(todayCard);
   await choice.getByRole("button", { name: /Atrium/ }).click();
-  await expect(actions).toHaveText(["Report", "Share", "Delete"]);
-  await details.getByRole("button", { name: "Report", exact: true }).click();
-  const emptyReport = page.getByRole("dialog", { name: "Atrium • Nov 21 • Shift 1 report", exact: true });
-  await expect(emptyReport.getByText("No till report is available for this shift.")).toBeVisible();
-  await emptyReport.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(details.locator(".sheet-foot").getByRole("button")).toHaveText(["Add till"]);
+  await expect(details.getByRole("button", { name: /^Report/ })).toHaveCount(0);
 
   await details.getByRole("button", { name: "Add till", exact: true }).click();
   const confirmation = page.getByRole("dialog", { name: "Add till to this shift?" });
@@ -671,7 +660,8 @@ test("Today and the Till picker reuse shift details and link only after confirma
   await expect(page.getByRole("button", { name: /Selling for Atrium/ })).toBeVisible();
   await page.getByRole("button", { name: "Shifts", exact: true }).click();
   await today.getByRole("button", { name: /Atrium/ }).click();
-  await details.getByRole("button", { name: "Report", exact: true }).click();
+  await expect(details.locator(".sheet-foot").getByRole("button")).toHaveText(["Report so far"]);
+  await details.getByRole("button", { name: "Report so far", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Report", exact: true })).toBeVisible();
 });
 
@@ -683,8 +673,11 @@ test("Past shift cards open details for both scheduled and unscheduled tills", a
   await expect(past.getByRole("article")).toHaveCount(2);
   await past.getByRole("button", { name: /Closed market/ }).click();
   const scheduled = page.getByRole("dialog", { name: "Closed market • Nov 21 • Shift 1", exact: true });
-  await expect(scheduled.getByRole("region", { name: "By payment" }).getByText("No sales yet")).toBeVisible();
-  await expect(scheduled.getByRole("group", { name: "Shift actions" }).getByRole("button")).toHaveText(["Report", "Share", "Delete"]);
+  // An empty payment list stays out of the way instead of showing an empty card.
+  await expect(scheduled.getByRole("region", { name: "By payment" })).toHaveCount(0);
+  await expect(scheduled.locator(".sheet-foot").getByRole("button")).toHaveText(["Report"]);
+  await expect((await shiftMenu(scheduled)).getByRole("menuitem")).toHaveText(["Edit", "Share", "Reopen shift", "Delete"]);
+  await scheduled.getByRole("button", { name: "Shift options", exact: true }).click();
   await scheduled.getByRole("button", { name: "Report", exact: true }).click();
   const report = page.getByRole("dialog", { name: "Report", exact: true });
   await expect(report.getByRole("img", { name: "Closed market • Nov 21 • Shift 1 report" })).toBeVisible();
@@ -714,7 +707,9 @@ test("Past shift cards open details for both scheduled and unscheduled tills", a
   const sales = page.getByRole("dialog", { name: "Sales", exact: true });
   await expect(sales.getByText("Espresso", { exact: true })).toBeVisible();
   await sales.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(unscheduled.getByRole("group", { name: "Shift actions" }).getByRole("button")).toHaveText(["Report", "Share"]);
+  await expect(unscheduled.locator(".sheet-foot").getByRole("button")).toHaveText(["Report"]);
+  await expect((await shiftMenu(unscheduled)).getByRole("menuitem")).toHaveText(["Share", "Reopen shift"]);
+  await unscheduled.getByRole("button", { name: "Shift options", exact: true }).click();
   await unscheduled.getByRole("button", { name: "Report", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Report", exact: true })).toBeVisible();
 });
@@ -853,7 +848,7 @@ test("Back from Sales restores the item sheet, then each underlying shift view",
   const body = details.locator(".sheet-body").first();
   const scroll = await body.evaluate((node) => node.scrollTop);
   expect(scroll).toBeGreaterThan(0);
-  await details.getByRole("button", { name: "Edit", exact: true }).click();
+  await (await shiftMenu(details)).getByRole("menuitem", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit shift", exact: true });
   await edit.getByRole("button", { name: "Close", exact: true }).click();
   await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBe(scroll);
@@ -895,10 +890,10 @@ test("Shift profitability opens the sales and expenses behind its totals", async
   const shift = page.getByRole("dialog", { name: "Closed market" });
   const espresso = demoBootstrap("test-device").menu.find((item) => item.name === "Espresso")!;
   const php = (amount: number) => "₱" + (amount / 100);
-  await expect(shift.getByText("How it did", { exact: true })).toBeVisible();
+  await expect(shift.getByRole("region", { name: "Money" })).toBeVisible();
   await expect(shift.getByText("Rent", { exact: true })).toHaveCount(0);
   await expect(shift.locator(".list-row").filter({ hasText: /^(Profit|Loss)/ })).toContainText(php(Math.abs(espresso.price - 5000)));
-  await shift.getByRole("button", { name: "Edit", exact: true }).click();
+  await (await shiftMenu(shift)).getByRole("menuitem", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit shift", exact: true });
   await expect(edit.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
   await edit.getByRole("button", { name: "Close", exact: true }).click();
