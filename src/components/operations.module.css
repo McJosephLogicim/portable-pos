@@ -359,7 +359,15 @@
   border-top: 1px solid var(--line);
 }
 
+/* Amounts line up in one column; a row's chevron sits in its own gutter at the edge, like Sales. */
 .moneyRows :global(.list-row) {
+  position: relative;
   min-height: 48px;
   padding-block: 8px;
+  padding-inline-end: 26px;
+}
+
+.moneyRows :global(.chev) {
+  position: absolute;
+  inset-inline-end: 0;
 }

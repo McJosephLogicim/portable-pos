@@ -162,7 +162,7 @@ function ExpenseRowContent({ expense, currency, time }: {
   );
 }
 
-export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone, status, editableTillId, sources, onEdit, onRemove, onClose }: {
+export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone, status, editableTillId, sources, onEdit, onRemove, onFix, onClose }: {
   title: string;
   expenses: Expense[];
   total: number;
@@ -173,9 +173,12 @@ export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone,
   sources: ExpenseSources;
   onEdit?: (id: string, input: ExpenseInput) => Promise<void>;
   onRemove?: (id: string) => Promise<void>;
+  /** An owner fixes an expense on any shift, closed or past, with the PIN. No changes removes it. */
+  onFix?: (expense: Expense, changes?: ExpenseInput) => Promise<void>;
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState<Expense | null>(null);
+  const onTill = (expense: Expense) => Boolean(onEdit) && expense.shiftId === editableTillId;
   const time = new Intl.DateTimeFormat("en", { timeZone, hour: "numeric", minute: "2-digit" });
   return (
     <>
@@ -193,7 +196,7 @@ export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone,
         >
           {expenses.map((expense) => {
             const content = <ExpenseRowContent expense={expense} currency={currency} time={time} />;
-            return onEdit && expense.shiftId === editableTillId ? (
+            return onTill(expense) || onFix ? (
               <button key={expense.id} type="button" className="list-row" aria-haspopup="dialog" onClick={() => {
                 buzz.tap();
                 setEditing(expense);
@@ -205,14 +208,14 @@ export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone,
           })}
         </ShiftRecordList>
       </Sheet>
-      {editing && onEdit && (
+      {editing && (onTill(editing) || onFix) && (
         <ExpenseSheet
           currency={currency}
           suggestions={[...new Set(expenses.map((expense) => expense.label))]}
           sources={sources}
           expense={editing}
-          onSave={(input) => onEdit(editing.id, input)}
-          onRemove={onRemove && editing.shiftId === editableTillId ? () => onRemove(editing.id) : undefined}
+          onSave={(input) => onTill(editing) ? onEdit!(editing.id, input) : onFix!(editing, input)}
+          onRemove={onTill(editing) ? onRemove && (() => onRemove(editing.id)) : () => onFix!(editing)}
           onDismiss={() => setEditing(null)}
         />
       )}

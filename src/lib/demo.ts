@@ -14,6 +14,8 @@ import { currencyDigits, defaultSettings, mergeShiftSettings } from "./settings"
 import type {
   Bootstrap,
   ClosingNeedInput,
+  Expense,
+  ExpenseInput,
   OpeningExpense,
   Product,
   RegisterMode,
@@ -150,6 +152,8 @@ export interface Closing {
 }
 export type OwnerAction =
   | { action: "reopen"; shiftId: string; closedAt: string; pin: string }
+  /** An owner corrects or removes an expense on any shift, closed ones included. No changes removes it. */
+  | { action: "fixExpense"; shiftId: string; expenseId: string; changes?: ExpenseInput; pin: string }
   | { action: "adjustTill"; shiftId: string; requestId: string; change: TillCount }
   | { action: "completeOnboarding" }
   | { action: "deleteBusiness"; businessId: string; pin: string }
@@ -463,6 +467,27 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
         shifts: state.shifts.map((s) => (s.id === closed.id ? closed : s)),
         bookings: state.bookings?.map((booking) => booking.id === closed.bookingId ? { ...booking, tillClosed: true } : booking),
         soldOut: [],
+      };
+    }
+    case "fixExpense": {
+      if (!state.me?.owner) throw new RequestFailure(403, "Only the owner can change this.");
+      const found = state.expenses?.find((e) => e.id === input.expenseId && e.shiftId === input.shiftId);
+      if (!found) throw new RequestFailure(404, "That expense isn't on this account anymore.");
+      if (found.voidedAt) throw new RequestFailure(409, "This expense was already removed.");
+      const changes = input.changes;
+      if (changes && changes.deduction && (changes.deduction.kind === "member") !== (changes.source === "pocket"))
+        throw Error("Choose where the expense was paid from.");
+      const fixed: Expense = changes ? { ...found, ...changes } : { ...found, voidedAt: operation?.at ?? new Date().toISOString() };
+      if (changes && changes.deduction === undefined && changes.source !== found.source) delete fixed.deduction;
+      const expenses = (state.expenses ?? []).map((e) => e.id === fixed.id ? fixed : e);
+      // A closed till's drawer difference follows its expenses.
+      const recount = (shift: Shift) => shift.id !== input.shiftId || !shift.closedAt || shift.countedCash == null ? shift
+        : { ...shift, difference: shift.countedCash - shiftTotals(shift, state.sales, expenses).expectedCash };
+      return {
+        ...state,
+        expenses,
+        shift: state.shift && recount(state.shift),
+        shifts: state.shifts.map(recount),
       };
     }
     case "mergeStock": {
