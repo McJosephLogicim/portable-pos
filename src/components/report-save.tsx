@@ -33,6 +33,7 @@ export function ReportSaveSheet({ title, filename, text, textPreview, build, onC
   const operation = useRef<AbortController | null>(null);
   const alive = useRef(false);
   const nextPage = useRef(0);
+  const swipe = useRef<number | null>(null);
   const current = preview?.page === page ? preview : undefined;
   // Phones save to the photo library through the share sheet; computers download.
   const [share] = useState(() => savesThroughShareSheet());
@@ -175,9 +176,18 @@ export function ReportSaveSheet({ title, filename, text, textPreview, build, onC
         {continueLabel && <button type="button" className="btn secondary block" onClick={onClose}>{continueLabel}</button>}
       </div>
     }>
-      <p className={styles.context}>{filename}</p>
       {showText ? <div className={styles.text}><pre>{textPreview ?? text}</pre></div> :
-        <div className={`report-preview ${styles.preview}`} aria-busy={!current && !error}>
+        <div className={`report-preview ${styles.preview}`} aria-busy={!current && !error}
+          onPointerDown={(event) => { swipe.current = event.clientX; }}
+          onPointerUp={(event) => {
+            // Swipe sideways between pages, like a photo roll.
+            const start = swipe.current;
+            swipe.current = null;
+            if (!pages || start === null || Math.abs(event.clientX - start) < 40) return;
+            const next = page + (event.clientX < start ? 1 : -1);
+            if (next >= 0 && next < pages.count) { buzz.tap(); setPage(next); }
+          }}
+          onPointerCancel={() => { swipe.current = null; }}>
           {current ? <img src={current.url} alt={`${title} · Page ${page + 1} of ${pages!.count} · ${pages!.label(page)}`} /> : error ?
             <div className={styles.unavailable}><p>Photo unavailable</p><button type="button" className="link" onClick={() => setRetry(retry + 1)}>Try again</button></div> : <div className={styles.skeleton} aria-label="Preparing preview" />}
         </div>}
