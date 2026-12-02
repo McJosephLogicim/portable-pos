@@ -261,7 +261,7 @@ test("Opening and closing tills can review stock, with expenses available after 
     await options.getByRole("option", { name: "Bea Santos Member" }).click();
     await expect(teammates).toHaveValue("Bea Santos");
   };
-  const logExpense = async (label: string, amount: string, source: "cash" | "gcash" | "team", within: Page | Locator = page) => {
+  const logExpense = async (label: string, amount: string, source: "cash" | "gcash" | "team" | "other", within: Page | Locator = page) => {
     const add = within.getByRole("region", { name: "Expenses" }).getByRole("button", { name: "Add", exact: true });
     await expect(add).toHaveAttribute("aria-haspopup", "dialog");
     await add.click();
@@ -270,7 +270,13 @@ test("Opening and closing tills can review stock, with expenses available after 
     await form.getByRole("combobox", { name: "What for" }).fill(label);
     await form.getByRole("textbox", { name: "Amount" }).fill(amount);
     if (source === "team") await pickPayer(form);
-    else if (source === "gcash") {
+    else if (source === "other") {
+      // Nothing to pick: no payment method or teammate dropdown.
+      await form.getByRole("button", { name: "Other", exact: true }).click();
+      await expect(form.getByRole("button", { name: "Other", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(form.getByRole("combobox", { name: "Payment method" })).toHaveCount(0);
+      await expect(form.getByRole("combobox", { name: "Teammate" })).toHaveCount(0);
+    } else if (source === "gcash") {
       const method = form.getByRole("combobox", { name: "Payment method", exact: true });
       await method.fill("Not a payment method");
       await method.press("Escape");
@@ -346,6 +352,10 @@ test("Opening and closing tills can review stock, with expenses available after 
   await expect(drawer.getByText("₱74.50", { exact: true })).toBeVisible();
   await logExpense("Rent", "10", "cash", closing);
   await expect(drawer.getByText("₱64.50", { exact: true })).toBeVisible();
+  // Other is a cost with no source, so the drawer and pay-back amounts don't move.
+  await logExpense("Booth decor", "40", "other", closing);
+  await expect(closing.getByRole("button", { name: /^Booth decor.*40/ })).toContainText("Other");
+  await expect(drawer.getByText("₱64.50", { exact: true })).toBeVisible();
   await closing.getByRole("button", { name: /^Ice packs/ }).click();
   await pickPayer(edit);
   await edit.getByRole("button", { name: "Save changes" }).click();
@@ -364,6 +374,7 @@ test("Opening and closing tills can review stock, with expenses available after 
   await page.getByRole("menuitem", { name: "View as text", exact: true }).click();
   await expect(report.locator("pre")).toContainText("Rent");
   await expect(report.locator("pre")).toContainText("Ice packs");
+  await expect(report.locator("pre")).toContainText("Booth decor");
   await expect(report.locator("pre")).toContainText("from till · GCash");
   await expect(report.locator("pre")).toContainText("Pay back Bea Santos ₱25.50");
   await expect(report.locator("pre")).not.toContainText("Closing fare");

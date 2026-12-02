@@ -98,7 +98,7 @@ const expense = z.object({
   createdAt: z.iso.datetime({ offset: true }),
   label: z.string().trim().min(1).max(80),
   amount: amount.min(1),
-  source: z.enum(["till", "pocket"]),
+  source: z.enum(["till", "pocket", "other"]),
   deduction: z.object({
     id: key,
     name: z.string().trim().min(1).max(100),

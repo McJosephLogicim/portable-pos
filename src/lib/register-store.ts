@@ -1,4 +1,5 @@
 import { commandBase, commandLabel, digest, exitsRegister, offlineActions, prepareCommandPhotos, type CommandEvent, type LocalAction, type OfflineRequest } from "./offline-command";
+import { sourceMatches } from "./expense-source";
 import { isOnShift, ownerPlanActions } from "./team";
 import { checkStock, lastClosedShift, makeSale, type SplitInput, openingStockModel, priceLines, stockLeft, totalLines } from "./domain";
 import { defaultSettings, legacyPayment, legacyShiftSettings } from "./settings";
@@ -733,7 +734,7 @@ function expenseChanges({ label, amount, source, deduction }: ExpenseInput): Exp
   if (!cleanLabel) throw new Error("Say what the money was for.");
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 2_147_483_647)
     throw new Error("Enter how much was spent.");
-  if (deduction && (deduction.kind === "member") !== (source === "pocket"))
+  if (!sourceMatches(source, deduction))
     throw new Error("Choose where the expense was paid from.");
   return { label: cleanLabel, amount, source, ...(deduction !== undefined ? { deduction } : {}) };
 }

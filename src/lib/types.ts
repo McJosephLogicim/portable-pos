@@ -168,8 +168,8 @@ export interface Expense {
   createdAt: string;
   label: string;
   amount: number;
-  /** Paid from a till payment method or by a teammate. */
-  source: "till" | "pocket";
+  /** Paid from a till payment method, by a teammate, or from somewhere else ("other": no source to track). */
+  source: "till" | "pocket" | "other";
   /** Selected source at the time of the expense. Older rows used the cash drawer or the logger. */
   deduction?: ExpenseDeduction | null;
   /** Who logged it. */

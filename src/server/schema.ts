@@ -171,7 +171,7 @@ export const expenses = register
       createdAt: date("created_at").notNull(),
       label: text().notNull(),
       amount: money("amount").notNull(),
-      source: text().$type<"till" | "pocket">().notNull(),
+      source: text().$type<"till" | "pocket" | "other">().notNull(),
       deduction: jsonb().$type<NonNullable<Expense["deduction"]>>(),
       by: text(),
       voidedAt: date("voided_at"),

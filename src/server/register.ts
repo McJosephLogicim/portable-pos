@@ -16,6 +16,7 @@ import {
 } from "../lib/settings";
 import { batchIngredientProblem, hasStockCostAmounts, pricingInCurrency, withoutMenuCosts, withoutStockCosts } from "../lib/stock";
 import { isOnShift, linkBookingProblem, normalEmail, ownerPlanActions, planActions, startProblem, walkInBooking, type PlanCommand } from "../lib/team";
+import { sourceMatches } from "../lib/expense-source";
 import type { RegisterResponse, StockItem } from "../lib/types";
 import { getDb, type Transaction } from "./db";
 import { ensure } from "./errors";
@@ -570,7 +571,7 @@ export async function runCommand(
       ensure(found, "That expense isn't on this account anymore.", 404);
       ensure(!found.expense.voidedAt, "This expense was already removed.", 409);
       const changes = cmd.changes;
-      ensure(!changes?.deduction || (changes.deduction.kind === "member") === (changes.source === "pocket"), "Choose where the expense was paid from.");
+      ensure(!changes || sourceMatches(changes.source, changes.deduction), "Choose where the expense was paid from.");
       await tx.update(expenses).set(changes ? {
         ...changes,
         deduction: changes.deduction === undefined

@@ -593,11 +593,17 @@ export function totalsForRecords(payments: PaymentMethod[], sales: Sale[], expen
     cashExpenses: 0,
     /** Paid by someone out of pocket, owed back to them. */
     pocketExpenses: 0,
+    /** Paid from somewhere that isn't tracked: part of the shift's costs, not the drawer or anyone's pay-back. */
+    otherExpenses: 0,
   };
   for (const e of expenses) {
     if ((shiftId !== undefined && e.shiftId !== shiftId) || e.voidedAt) continue;
     if (e.source === "pocket") {
       result.pocketExpenses += e.amount;
+      continue;
+    }
+    if (e.source === "other") {
+      result.otherExpenses += e.amount;
       continue;
     }
     result.tillExpenses += e.amount;

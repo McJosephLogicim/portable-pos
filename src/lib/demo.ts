@@ -1,3 +1,4 @@
+import { sourceMatches } from "./expense-source";
 import { canonical } from "./offline-command";
 import { checkClosingNeeds, closingNeedsForShift } from "./closing-needs";
 import { reopenShift, reopenShiftProblem } from "./reopen-shift";
@@ -475,7 +476,7 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       if (!found) throw new RequestFailure(404, "That expense isn't on this account anymore.");
       if (found.voidedAt) throw new RequestFailure(409, "This expense was already removed.");
       const changes = input.changes;
-      if (changes && changes.deduction && (changes.deduction.kind === "member") !== (changes.source === "pocket"))
+      if (changes && !sourceMatches(changes.source, changes.deduction))
         throw Error("Choose where the expense was paid from.");
       const fixed: Expense = changes ? { ...found, ...changes } : { ...found, voidedAt: operation?.at ?? new Date().toISOString() };
       if (changes && changes.deduction === undefined && changes.source !== found.source) delete fixed.deduction;

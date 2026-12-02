@@ -51,7 +51,7 @@ function ExpenseSheet({
     value = amount.trim() ? parseMoney(amount, currency) : undefined;
   } catch {}
   const deduction = selectedMoneySource(selection, sources, expense);
-  const missingSource = !deduction && source !== legacy;
+  const missingSource = !deduction && source !== "other" && source !== legacy;
   const invalid = !label.trim() ? "Say what the expense was for."
     : !value ? "Enter how much it cost."
     : missingSource && (source === "till" ? "Choose a payment method." : "Choose a teammate.");
@@ -118,7 +118,7 @@ function ExpenseSheet({
           />
         </div>
         <MoneyField label="Amount" value={amount} onChange={setAmount} currency={currency} big />
-        <MoneySourcePicker label="Deduct from" sources={sources} selection={selection} onChange={setSelection} saved={expense} disabled={busy} />
+        <MoneySourcePicker label="Deduct from" allowOther sources={sources} selection={selection} onChange={setSelection} saved={expense} disabled={busy} />
         {error && (
           <p className="alert" role="alert">
             {error}

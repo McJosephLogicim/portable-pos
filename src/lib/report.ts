@@ -49,6 +49,7 @@ export interface ShiftReport {
   expenses: Expense[];
   tillExpenses: number;
   pocketExpenses: number;
+  otherExpenses: number;
   floatAdditions?: (CashFloatAddition & { time: string })[];
   cash: {
     float: number;
@@ -190,6 +191,7 @@ export function shiftReport(
     expenses,
     tillExpenses: totals.tillExpenses,
     pocketExpenses: totals.pocketExpenses,
+    otherExpenses: totals.otherExpenses,
     ...(shift.floatAdditions?.length ? { floatAdditions: shift.floatAdditions.map((entry) => ({ ...entry, time: time.format(new Date(entry.createdAt)) })) } : {}),
     cash: {
       float: shift.openingCash,
@@ -209,6 +211,7 @@ type Format = (minor: number) => string;
 
 export function expenseSourceLabel(expense: Omit<Expense, "shiftId">) {
   if (expense.source === "pocket") return `Paid by ${expense.deduction?.name ?? (expense.by || "staff")}`;
+  if (expense.source === "other") return "Other";
   return expense.deduction ? `From till · ${expense.deduction.name}` : "From the till";
 }
 

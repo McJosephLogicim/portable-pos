@@ -4,6 +4,7 @@ import { makeSale, priceLines, shiftTotals, stockReplay, totalLines, validCount 
 import { reversalLabel } from "../lib/reversal-approval";
 import { applyStockCount, tillStockItems } from "../lib/till-counts";
 import { closingNeedsForShift } from "../lib/closing-needs";
+import { sourceMatches } from "../lib/expense-source";
 import type { Product, ReversalEvent, Shift, StockCountEvent, StockItem, SyncIssue } from "../lib/types";
 import { isOnShift } from "../lib/team";
 import type { Transaction } from "./db";
@@ -212,7 +213,7 @@ export async function applyEvents(
     if (event.type === "expense") {
       const e = event.expense;
       ensure(event.id === e.id && e.shiftId === shift.id, "This expense couldn't be saved. Try logging it again.");
-      ensure(!e.deduction || (e.deduction.kind === "member") === (e.source === "pocket"), "Choose where the expense was paid from.");
+      ensure(sourceMatches(e.source, e.deduction), "Choose where the expense was paid from.");
       await tx
         .insert(expenses)
         .values({
@@ -231,7 +232,7 @@ export async function applyEvents(
     }
     if (event.type === "editExpense" || event.type === "unexpense") {
       const changes = event.type === "editExpense" ? event.changes : undefined;
-      ensure(!changes?.deduction || (changes.deduction.kind === "member") === (changes.source === "pocket"), "Choose where the expense was paid from.");
+      ensure(!changes || sourceMatches(changes.source, changes.deduction), "Choose where the expense was paid from.");
       await tx
         .update(expenses)
         .set(changes ? {

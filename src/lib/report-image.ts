@@ -357,7 +357,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     const tiles = [
       { label: "Items sold", value: String(round(items)), note: `${r.sold.length} ${r.sold.length === 1 ? "kind" : "kinds"}` },
       { label: "Average sale", value: fmt(avg), note: r.peak && r.sales.count > 1 ? `Busiest at ${r.peak.hour}` : "per sale" },
-      { label: "Expenses", value: fmt(r.tillExpenses + r.pocketExpenses), note: `${r.expenses.length} logged` },
+      { label: "Expenses", value: fmt(r.tillExpenses + r.pocketExpenses + r.otherExpenses), note: `${r.expenses.length} logged` },
     ];
     const gap = 10;
     const tw = (CARD - gap * 2) / 3;
