@@ -929,6 +929,28 @@ test("Shift profitability opens the sales and expenses behind its totals", async
   await expect(expenses.getByText("Ice packs")).toBeVisible();
   await expect(expenses.getByText("Delivery fare")).toBeVisible();
   await expect(expenses.getByText(/Wrong expense|Other shift expense/)).toHaveCount(0);
+
+  // The owner can still fix an expense after the till closed, with the PIN.
+  await expenses.getByRole("button", { name: /^Ice packs/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit expense", exact: true });
+  await editor.getByRole("textbox", { name: "Amount" }).fill("45");
+  await editor.getByRole("button", { name: "Save changes", exact: true }).click();
+  const pin = page.getByRole("dialog", { name: "Owner PIN", exact: true });
+  for (const digit of "1234") await pin.getByRole("button", { name: digit, exact: true }).click();
+  await pin.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(expenses.getByRole("button", { name: /^Ice packs.*₱45/ })).toBeVisible();
+  await expenses.getByRole("button", { name: /^Delivery fare/ }).click();
+  await editor.getByRole("button", { name: "Remove expense" }).click();
+  // The PIN entered a moment ago still covers this.
+  await page.getByRole("dialog", { name: "Remove expense?" }).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(expenses.getByText("Delivery fare")).toHaveCount(0);
   await expenses.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(shift.getByRole("button", { name: /Expenses.*₱45/ })).toBeVisible();
+  // Amounts share one column: the chevron sits in its own gutter, not beside the number.
+  const amountRight = (row: Locator) => row.locator(":scope > :not(svg)").last().evaluate((node) => Math.round(node.getBoundingClientRect().right));
+  const salaries = shift.locator(".list-row").filter({ hasText: /^Salaries/ });
+  const spent = shift.getByRole("button", { name: /Expenses.*₱45/ });
+  expect(await amountRight(spent)).toBe(await amountRight(salaries));
   await expect(shift).toBeVisible();
 });

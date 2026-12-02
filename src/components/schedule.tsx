@@ -57,6 +57,7 @@ import {
 import type {
   Booking,
   BookingRecordKind,
+  Expense,
   BookingRecords,
   ExpenseInput,
   Member,
@@ -339,7 +340,7 @@ function useBookingHistory(
   enabled: boolean,
   online: boolean,
   load: ScheduleProps["onLoadBookingRecords"],
-): { records?: BookingRecords; status?: ShiftRecordStatus } {
+): { records?: BookingRecords; status?: ShiftRecordStatus; reload?: () => void } {
   const [result, setResult] = useState<{ amount: number; attempt: number; data?: BookingRecords; error?: string }>();
   const [attempt, setAttempt] = useState(0);
   const request = useRef<{ amount: number; attempt: number; load: typeof load; online: boolean; promise: Promise<BookingRecords> } | null>(null);
@@ -357,7 +358,7 @@ function useBookingHistory(
   }, [amount, attempt, bookingId, enabled, kind, load, online]);
   if (!enabled || !load) return {};
   const latest = result?.amount === amount && result.attempt === attempt ? result : undefined;
-  if (latest?.data) return { records: latest.data };
+  if (latest?.data) return { records: latest.data, reload: () => setAttempt((n) => n + 1) };
   if (latest?.error) return { status: { kind: "unavailable", message: latest.error, retry: () => setAttempt((n) => n + 1) } };
   return { status: { kind: "loading" } };
 }
@@ -589,6 +590,12 @@ function BookingSheet({
     ? { kind: "unavailable" as const, message: "This sample shift only has a sales total." }
     : undefined);
   const editableTillId = state.shift && !state.shift.closedAt && !state.closingShiftId ? state.shift.id : undefined;
+  const fixExpense = me.owner ? async (expense: Expense, changes?: ExpenseInput) => {
+    const done = await withPin((pin) => props.onAction({ action: "fixExpense", shiftId: expense.shiftId, expenseId: expense.id, changes, pin }));
+    if (!done) throw Error("Enter the owner PIN to change this expense.");
+    props.onSaved(changes ? "Expense updated" : "Expense removed");
+    expenseHistory.reload?.();
+  } : undefined;
 
   function openSales() {
     buzz.tap();
@@ -779,9 +786,10 @@ function BookingSheet({
           timeZone={business.timeZone}
           status={expenseHistory.status}
           editableTillId={editableTillId}
-          sources={{ payments: state.shift?.settings.payments ?? [], teammates: expenseTeammates(state) }}
+          sources={{ payments: till?.settings.payments ?? state.shift?.settings.payments ?? paymentSettings?.payments ?? [], teammates: expenseTeammates(state) }}
           onEdit={props.onEditExpense}
           onRemove={props.onUnexpense}
+          onFix={fixExpense}
           onClose={() => setBreakdown(null)}
         />
       )}

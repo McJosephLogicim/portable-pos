@@ -27,7 +27,7 @@ import { activeTill, presentExpense, presentSale, presentShift, snapshot as base
 import { applyEvents, claimRegisterEvent, closingFigures } from "./sync";
 import { acceptInvite, listBusinesses, presentBooking, presentMe, resolveAccess, runPlan, type Actor } from "./team";
 
-const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", ...ownerPlanActions];
+const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", "fixExpense", ...ownerPlanActions];
 const pinActions = ["reverse", "close", "reopen", ...ownerActions];
 
 async function checkBoothPhotos(tx: Transaction, businessId: string, photos: string[] = []) {
@@ -563,6 +563,25 @@ export async function runCommand(
           .set({ reason: cmd.reason, reversedAt: new Date().toISOString() })
           .where(eq(sales.id, sale.id));
       }
+    } else if (cmd.action === "fixExpense") {
+      const [found] = await tx.select({ expense: expenses, shift: shifts }).from(expenses)
+        .innerJoin(shifts, eq(expenses.shiftId, shifts.id))
+        .where(and(eq(expenses.id, cmd.expenseId), eq(shifts.id, cmd.shiftId), eq(shifts.businessId, business.id)));
+      ensure(found, "That expense isn't on this account anymore.", 404);
+      ensure(!found.expense.voidedAt, "This expense was already removed.", 409);
+      const changes = cmd.changes;
+      ensure(!changes?.deduction || (changes.deduction.kind === "member") === (changes.source === "pocket"), "Choose where the expense was paid from.");
+      await tx.update(expenses).set(changes ? {
+        ...changes,
+        deduction: changes.deduction === undefined
+          ? (changes.source === found.expense.source ? found.expense.deduction : null)
+          : changes.deduction,
+      } : { voidedAt: new Date().toISOString() }).where(eq(expenses.id, found.expense.id));
+      // A closed till's drawer difference follows its expenses.
+      if (found.shift.closedAt && found.shift.countedCash !== null)
+        await tx.update(shifts).set({
+          difference: (await closingFigures(tx, presentShift(found.shift, business.currency), found.shift.countedCash)).difference,
+        }).where(eq(shifts.id, found.shift.id));
     } else if (cmd.action === "reopen") {
       const [shift] = await tx.select().from(shifts)
         .where(and(eq(shifts.id, cmd.shiftId), eq(shifts.businessId, business.id)));
