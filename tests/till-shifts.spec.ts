@@ -922,6 +922,12 @@ test("Shift profitability opens the sales and expenses behind its totals", async
   await expect(sales.getByText(php(espresso.price), { exact: true })).toHaveCount(2);
   await sales.getByRole("button", { name: "Close", exact: true }).click();
 
+  const salariesRow = shift.getByRole("button", { name: /^Salaries/ });
+  await salariesRow.click();
+  const salariesSheet = page.getByRole("dialog", { name: "Salaries", exact: true });
+  await expect(salariesSheet.getByText("No one on this shift")).toBeVisible();
+  await salariesSheet.getByRole("button", { name: "Close", exact: true }).click();
+
   const expensesRow = shift.getByRole("button", { name: /Expenses.*₱50/ });
   await expect(expensesRow).toHaveCSS("box-shadow", "none");
   await expensesRow.click();
@@ -953,4 +959,24 @@ test("Shift profitability opens the sales and expenses behind its totals", async
   const spent = shift.getByRole("button", { name: /Expenses.*₱45/ });
   expect(await amountRight(spent)).toBe(await amountRight(salaries));
   await expect(shift).toBeVisible();
+});
+
+test("an owner can fix and remove expenses from the shift sheet while the shift is live", async ({ page }) => {
+  await seedTill(page, true, "current", { linked: true, withExpenses: true });
+  await page.getByRole("button", { name: "Till", exact: true }).click();
+  await page.getByRole("button", { name: /Selling for Atrium/ }).click();
+  const shift = page.getByRole("dialog", { name: /^Atrium/ });
+  await shift.getByRole("button", { name: /Expenses.*₱50/ }).click();
+  const expenses = page.getByRole("dialog", { name: "Expenses", exact: true });
+  await expect(expenses.getByText("Other shift expense")).toBeVisible();
+  await expenses.getByRole("button", { name: /^Other shift expense/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit expense", exact: true });
+  await editor.getByRole("textbox", { name: "Amount" }).fill("70");
+  await editor.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(expenses.getByRole("button", { name: /^Other shift expense.*₱70/ })).toBeVisible();
+  await expenses.getByRole("button", { name: /^Other shift expense/ }).click();
+  await editor.getByRole("button", { name: "Remove expense" }).click();
+  await page.getByRole("dialog", { name: "Remove expense?" }).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(expenses.getByText("Other shift expense")).toHaveCount(0);
 });

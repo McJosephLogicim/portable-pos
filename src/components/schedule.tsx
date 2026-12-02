@@ -84,7 +84,7 @@ import { shiftCurrency } from "./receipt";
 import { ReportSheet } from "./report";
 import { CopyButton } from "./share";
 import { Avatar, RolePicker } from "./team";
-import { buzz, centerOf, ConfirmSheet, EmptyState, errorText, Explain, formatMoney, Money, MoneyField, progressStyle, Sheet, useCelebrate, usePin } from "./ui";
+import { buzz, centerOf, ConfirmSheet, EmptyRow, EmptyState, errorText, Explain, formatMoney, Money, MoneyField, progressStyle, Sheet, useCelebrate, usePin } from "./ui";
 import styles from "./operations.module.css";
 
 type Act = (input: OwnerAction) => Promise<void>;
@@ -382,12 +382,13 @@ export function JoinTillSheet({ till, name, onClose, onJoin }: {
 }
 
 /** One card for the money: the number that matters, the quota under it, then what it costs. */
-function ShiftMoney({ booking: b, profit: p, started, currency, onSales, onExpenses }: {
+function ShiftMoney({ booking: b, profit: p, started, currency, onSales, onSalaries, onExpenses }: {
   booking: Booking;
   profit: ReturnType<typeof bookingProfit> | null;
   started: boolean;
   currency: string;
   onSales: () => void;
+  onSalaries: () => void;
   onExpenses: () => void;
 }) {
   const fmt = (n: number) => formatMoney(n, currency);
@@ -426,10 +427,11 @@ function ShiftMoney({ booking: b, profit: p, started, currency, onSales, onExpen
       )}
       {p && (
         <div className={`card-list ${styles.moneyRows}`}>
-          <div className="list-row">
+          <button type="button" className="list-row" aria-haspopup="dialog" onClick={onSalaries}>
             <span className="grow">Salaries</span>
             <Money value={-p.salaries} currency={currency} sign />
-          </div>
+            <ChevronRight size={16} className="chev" aria-hidden />
+          </button>
           {p.hit && (
             <div className="list-row">
               <span className="grow">Incentives · {b.staff.length} people</span>
@@ -480,7 +482,7 @@ function BookingSheet({
   const withPin = usePin();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [breakdown, setBreakdown] = useState<BookingRecordKind | null>(null);
+  const [breakdown, setBreakdown] = useState<BookingRecordKind | "salaries" | null>(null);
   const [picking, setPicking] = useState<{ replace?: StaffSlot } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [managing, setManaging] = useState<StaffSlot | null>(null);
@@ -653,6 +655,10 @@ function BookingSheet({
             started={started}
             currency={currency}
             onSales={openSales}
+            onSalaries={() => {
+              buzz.tap();
+              setBreakdown("salaries");
+            }}
             onExpenses={() => {
               buzz.tap();
               setBreakdown("expenses");
@@ -776,6 +782,28 @@ function BookingSheet({
           onClose={() => setBreakdown(null)}
           onSales={cachedSales.length && !salesStatus && !salesHistory.records ? () => props.onSales({ filter: { shift: [b.id] } }) : undefined}
         />
+      )}
+      {p && breakdown === "salaries" && (
+        <Sheet title="Salaries" onClose={() => setBreakdown(null)}>
+          <div className="stack gap-4">
+            <Money value={p.salaries + p.incentives} currency={currency} className="big-num" />
+            <p className="muted">{title}</p>
+          </div>
+          <div className="card card-list">
+            {!b.staff.length && <EmptyRow object="marketStall" title="No one on this shift" detail="Assign people to the shift to set their pay." />}
+            {b.staff.map((s) => (
+              <div className="list-row" key={s.memberId}>
+                <Avatar id={s.memberId} name={s.name} />
+                <span className="grow stack">
+                  <span className="ellipsis">{s.memberId === me.memberId ? s.name + " (you)" : s.name}</span>
+                  <span className="label">{shiftRoleNames[s.role]}</span>
+                </span>
+                <Money value={(s.salary ?? 0) + (p.hit ? b.incentive : 0)} currency={currency} className="end" />
+              </div>
+            ))}
+          </div>
+          {p.hit && <p className="label">Includes {formatMoney(b.incentive, currency)} each for reaching the quota.</p>}
+        </Sheet>
       )}
       {p && breakdown === "expenses" && (
         <ShiftExpensesSheet
