@@ -673,8 +673,8 @@ function BookingSheet({
             <p className="group-title title-help">
               {over ? "How it did" : started ? "So far" : "Break-even"}
               <Explain title="Profit for this shift">
-                <p>Profit subtracts rent, salaries, earned incentives and logged expenses from net sales. It excludes cost of goods.</p>
-                <p>Enter each rent payment once, under scheduled rent or as a logged expense.</p>
+                <p>Profit subtracts salaries, earned incentives and logged expenses from net sales. It excludes cost of goods.</p>
+                <p>Log Rent in Expenses before closing the till.</p>
               </Explain>
             </p>
             <div className={`card card-list ${styles.profitRows}`}>
@@ -683,10 +683,6 @@ function BookingSheet({
                 <Money value={p.sales} currency={currency} />
                 <ChevronRight size={16} className="chev" aria-hidden />
               </button>
-              <div className="list-row">
-                <span className="grow">Rent</span>
-                <Money value={-p.rent} currency={currency} sign />
-              </div>
               <div className="list-row">
                 <span className="grow">Salaries</span>
                 <Money value={-p.salaries} currency={currency} sign />
@@ -983,7 +979,6 @@ interface Draft {
   event: string;
   seats: number;
   staff: { memberId: string; name: string; role: ShiftRole; salary: string }[];
-  rent: string;
   quota: string;
   incentive: string;
 }
@@ -1059,7 +1054,6 @@ export function BookingEditor({
       event: booking?.event?.name ?? "",
       seats: booking?.seats ?? base?.seats ?? 2,
       staff: (booking?.staff ?? []).map((s) => ({ ...s, salary: money(s.salary) })),
-      rent: money(booking?.rent),
       quota: money(booking?.quota),
       incentive: money(booking?.incentive),
     };
@@ -1093,7 +1087,6 @@ export function BookingEditor({
     try {
       const staff = d.staff.map((s) => ({ memberId: s.memberId, name: s.name, role: s.role, salary: parse(s.salary) }));
       if (staff.length > d.seats) throw Error("More people than seats. Add a seat or take someone off.");
-      const rent = parse(d.rent);
       const quota = parse(d.quota);
       const incentive = parse(d.incentive);
       if (bulk && !days.length) throw Error("No days match. Check the dates and weekdays.");
@@ -1107,7 +1100,7 @@ export function BookingEditor({
         event: tags.event,
         seats: d.seats,
         staff,
-        rent,
+        rent: booking?.rent ?? 0,
         quota,
         incentive,
       });
@@ -1328,7 +1321,6 @@ export function BookingEditor({
         <div className="stack gap-10">
           <p className="group-title">Money</p>
           <div className="card card-pad stack gap-14">
-            <MoneyField label={bulk ? "Rent for each shift" : "Rent or booth fee"} value={d.rent} onChange={(v) => set({ rent: v })} currency={currency} />
             <div className="grid-2">
               <MoneyField
                 label="Sales quota"
@@ -1356,7 +1348,7 @@ export function BookingEditor({
                     <>
                       <p>A bonus each person on the shift earns when sales reach the quota, on top of their pay.</p>
                       <p>With 2 people and {formatMoney(currency === "PHP" ? 10000 : 1000, currency)} each, the shift pays {formatMoney(currency === "PHP" ? 20000 : 2000, currency)} in incentives.</p>
-                      <p>Profit is net sales minus rent, salaries, incentives and logged expenses.</p>
+                      <p>Profit is net sales minus salaries, incentives and logged expenses, including Rent.</p>
                     </>
                   ),
                 }}
@@ -1894,7 +1886,7 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
           </span>
           <Money value={monthNet} currency={business.currency} className="big-num" sign />
           <span className="hero-label">
-            {winners} of {monthDone.length} paid for themselves after rent, salaries, incentives and expenses.
+            {winners} of {monthDone.length} paid for themselves after salaries, incentives and expenses.
           </span>
         </div>
       ) : next ? (

@@ -50,6 +50,7 @@ async function seedTill(
           const future = booking("Evening", "2026-11-21T07:00:00Z", "2026-11-21T12:00:00Z");
           const yesterday = booking("Overnight", "2026-11-20T15:30:00Z", "2026-11-21T05:00:00Z");
           const closed = booking("Closed market", "2026-11-21T01:00:00Z", "2026-11-21T03:00:00Z");
+          closed.rent = 7000 * 100; // Legacy scheduled rent must not be deducted again.
           if (eventName) first.event = closed.event = { id: "bazaar", name: eventName };
           const past = { ...shift, id: "past", number: 2, bookingId: closed.id, openedAt: closed.startsAt, closedAt: "2026-11-21T02:00:00Z", difference: 0 };
           const unscheduled = { ...past, id: "unscheduled", number: 1, bookingId: undefined, openedAt: "2026-11-20T03:00:00Z", closedAt: "2026-11-20T09:00:00Z" };
@@ -75,6 +76,7 @@ async function seedTill(
               staff: [{ memberId: "member-" + index, name, role: "cashier" }],
               sales: (50_000 - index * 2500) * 100,
               rent: 7000 * 100,
+              expenses: 7000 * 100,
               hit: index < 3,
             }));
           }
@@ -829,10 +831,13 @@ test("The Till Shifts sheet offers both Add actions in the empty state", async (
   await page.getByRole("menuitem", { name: "Add a shift" }).click();
   const single = page.getByRole("dialog", { name: "New shift", exact: true });
   await expect(single).toBeVisible();
+  await expect(single.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
   await single.getByRole("button", { name: "Close" }).click();
   await add.click();
   await page.getByRole("menuitem", { name: "Add bulk" }).click();
-  await expect(page.getByRole("dialog", { name: "Add many shifts", exact: true })).toBeVisible();
+  const bulk = page.getByRole("dialog", { name: "Add many shifts", exact: true });
+  await expect(bulk).toBeVisible();
+  await expect(bulk.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
 });
 
 test("Back from Sales restores the item sheet, then each underlying shift view", async ({ page }) => {
@@ -890,7 +895,13 @@ test("Shift profitability opens the sales and expenses behind its totals", async
   const shift = page.getByRole("dialog", { name: "Closed market" });
   const espresso = demoBootstrap("test-device").menu.find((item) => item.name === "Espresso")!;
   const php = (amount: number) => "₱" + (amount / 100);
+  await expect(shift.getByText("How it did", { exact: true })).toBeVisible();
+  await expect(shift.getByText("Rent", { exact: true })).toHaveCount(0);
   await expect(shift.locator(".list-row").filter({ hasText: /^(Profit|Loss)/ })).toContainText(php(Math.abs(espresso.price - 5000)));
+  await shift.getByRole("button", { name: "Edit", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "Edit shift", exact: true });
+  await expect(edit.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
+  await edit.getByRole("button", { name: "Close", exact: true }).click();
 
   const payment = shift.getByRole("region", { name: "By payment" });
   await payment.getByRole("button", { name: /Cash.*1 sale.*₱90 total/ }).click();

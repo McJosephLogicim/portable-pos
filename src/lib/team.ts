@@ -362,13 +362,13 @@ export function redactBooking(b: Booking, me: Me): Booking {
 
 export function bookingProfit(b: Booking) {
   const sales = b.sales ?? 0;
-  const rent = b.rent ?? 0;
   const salaries = b.staff.reduce((sum, s) => sum + (s.salary ?? 0), 0);
   const hit = b.quota > 0 && sales >= b.quota;
   const incentives = hit ? b.incentive * b.staff.length : 0;
   const expenses = b.expenses ?? 0;
-  const costs = rent + salaries + incentives + expenses;
-  return { sales, rent, salaries, incentives, expenses, hit, costs, net: sales - costs };
+  // Rent is logged in expenses. Ignore any legacy scheduled rent to avoid counting it twice.
+  const costs = salaries + incentives + expenses;
+  return { sales, salaries, incentives, expenses, hit, costs, net: sales - costs };
 }
 
 /** Net sales rung up on tills opened for each booking, from what this device holds. */

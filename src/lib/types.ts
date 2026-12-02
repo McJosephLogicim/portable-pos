@@ -396,7 +396,7 @@ export interface Booking {
   /** People needed. */
   seats: number;
   staff: StaffSlot[];
-  /** Hidden from everyone but the owner. */
+  /** Legacy scheduled rent, owner only. Profit uses logged expenses instead. */
   rent?: number;
   /** Sales that earn the incentive. 0 means no quota. */
   quota: number;
