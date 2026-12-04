@@ -11,7 +11,8 @@ export async function logRent(cmd: (input: object) => Promise<unknown>, shiftId:
 }
 
 /** Schedule a shift running right now, so a till can open for it. */
-export async function shiftNow(cmd: (input: object) => Promise<unknown>, pin: string, assignSelf = true) {
+export async function shiftNow(cmd: (input: object) => Promise<unknown>, pin: string, assignSelf = true,
+  booth: { organizer: { id: string; name: string } | null; event: { id: string; name: string } | null } = { organizer: null, event: null }) {
   const id = randomUUID();
   const me = assignSelf ? (await cmd({ action: "bootstrap" }) as Bootstrap).me : null;
   await cmd({
@@ -22,8 +23,7 @@ export async function shiftNow(cmd: (input: object) => Promise<unknown>, pin: st
       startsAt: new Date(Date.now() - 3600000).toISOString(),
       endsAt: new Date(Date.now() + 6 * 3600000).toISOString(),
       place: { name: "Legazpi Park" },
-      organizer: null,
-      event: null,
+      ...booth,
       seats: 2,
       staff: me ? [{ memberId: me.memberId, name: me.name, role: "cashier" }] : [],
       rent: 0,

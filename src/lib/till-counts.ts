@@ -1,6 +1,6 @@
 import { checkCount, type CashCount } from "./cash";
 import { setShiftStock, stockLeft, validCount } from "./domain";
-import { shiftStock } from "./stock";
+import { round, shiftStock } from "./stock";
 import type { CashFloatSource, PaymentMethod, Sale, Shift, StockCountEvent, StockItem } from "./types";
 
 export type TillCount =
@@ -55,7 +55,14 @@ export function adjustTillCount(shift: Shift, sales: Sale[], catalog: StockItem[
   if (!item) throw Error("This item is no longer available.");
   const current = stockLeft(shift, sales)[item.id] ?? null;
   if (current !== change.previous) throw Error("Stock changed. Reopen the editor for the latest count.");
-  return setShiftStock(shift, [item], { [item.id]: change.amount });
+  const next = setShiftStock(shift, [item], { [item.id]: change.amount }, recorded?.at, recorded?.by);
+  if (!change.addition) return next;
+  // Keep what came in or went out, so the activity shows it as added or removed.
+  const delta = round(change.amount - (change.previous ?? 0));
+  if (!delta) throw Error("Enter a quantity to add or remove.");
+  const sets = [...next.stockSets!];
+  sets[sets.length - 1] = { ...sets[sets.length - 1], amount: delta, addition: true };
+  return { ...next, stockSets: sets };
 }
 
 /** Replay a physical stock movement at the time it happened, including after a retry. */
@@ -68,6 +75,7 @@ export function applyStockCount(shift: Shift, event: StockCountEvent, catalog?: 
     ...shift,
     stockSets: [...(shift.stockSets ?? []), {
       stockId: event.item.id, amount: event.amount, at: event.at, addition: event.addition, eventId: event.id,
+      ...(event.by && { by: event.by }),
       ...(known && !known.tillOnly && { catalogItem: true }),
     }],
     settings: items.some((entry) => entry.id === item.id) ? shift.settings

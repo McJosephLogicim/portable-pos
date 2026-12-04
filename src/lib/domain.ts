@@ -9,9 +9,12 @@ import type {
   ReceiptStockUse,
   Sale,
   SalePart,
+  Booking,
   Shift,
   StockItem,
+  StockOrigin,
   StockSet,
+  StockStart,
   Tender,
 } from "./types";
 
@@ -163,6 +166,18 @@ export function legacyStockUses(
  * for the sale, the sale goes ahead and nothing is taken. Setting a new amount mid-shift
  * starts the item again from there.
  */
+/** One line in a stock item's activity for a shift, oldest first. */
+export type StockEntry =
+  /** Where the shift started: the opening amount, or the first amount set mid-shift. */
+  | { kind: "start"; amount: number; at: string; origin?: StockStart | "midShift"; by?: string }
+  | { kind: "added" | "removed"; amount: number; total: number; at: string; by?: string }
+  /** A new total entered by hand. `change` is the difference from what was there. */
+  | { kind: "set"; amount: number; change: number; at: string; by?: string }
+  /** Sales between two other entries, added up. */
+  | { kind: "sold"; amount: number; sales: number; total: number; at: string; until: string; ranOut?: true }
+  /** The closing count. `change` is the difference from what the sales left. */
+  | { kind: "counted"; amount: number; change: number; at: string };
+
 export function stockReplay(shift: Shift, sales: Sale[]) {
   const left: Record<string, number> = { ...(shift.stock ?? {}) };
   const used: Record<string, number> = Object.fromEntries(Object.keys(left).map((id) => [id, 0]));
@@ -171,6 +186,15 @@ export function stockReplay(shift: Shift, sales: Sale[]) {
   const peak: Record<string, number> = { ...left };
   /** Stock items a sale found too little of since they were last set. */
   const short = new Set<string>();
+  /** What happened to each item, oldest first. */
+  const log: Record<string, StockEntry[]> = Object.fromEntries(Object.entries(left).map(([id, amount]) => [id, [{
+    kind: "start", amount, at: shift.openedAt, ...(shift.stockOrigin?.items[id] ? { origin: shift.stockOrigin.items[id] } : {}),
+  }]]));
+  const selling: Record<string, Extract<StockEntry, { kind: "sold" }>> = {};
+  const flush = (id: string) => {
+    if (selling[id]) log[id].push(selling[id]);
+    delete selling[id];
+  };
   const recipes = new Map(shift.menu.map((item) => [item.id, productStockUses(item)]));
   const original = new Map(Object.entries(shift.legacyStockUses ?? {}));
   const sold = sales
@@ -186,11 +210,19 @@ export function stockReplay(shift: Shift, sales: Sale[]) {
   };
   for (const event of events) {
     if ("set" in event) {
-      left[event.set.stockId] = event.set.addition ? snap((left[event.set.stockId] ?? 0) + event.set.amount) : event.set.amount;
-      used[event.set.stockId] ??= 0;
-      start[event.set.stockId] ??= event.set.amount;
-      peak[event.set.stockId] = Math.max(peak[event.set.stockId] ?? 0, left[event.set.stockId]);
-      short.delete(event.set.stockId);
+      const { stockId: id, amount, at, by } = event.set;
+      const before = left[id];
+      flush(id);
+      left[id] = event.set.addition ? snap((before ?? 0) + amount) : amount;
+      const who = by ? { by } : {};
+      const entries = (log[id] ??= []);
+      if (event.set.addition) entries.push({ kind: amount < 0 ? "removed" : "added", amount: Math.abs(amount), total: left[id], at, ...who });
+      else if (before === undefined) entries.push({ kind: "start", amount, at, origin: "midShift", ...who });
+      else entries.push({ kind: "set", amount, change: snap(amount - before), at, ...who });
+      used[id] ??= 0;
+      start[id] ??= amount;
+      peak[id] = Math.max(peak[id] ?? 0, left[id]);
+      short.delete(id);
       continue;
     }
     for (const line of event.sale.lines)
@@ -198,15 +230,66 @@ export function stockReplay(shift: Shift, sales: Sale[]) {
         original.get(line.productId) ?? recipes.get(line.productId) ?? []) {
         if (!(stockId in left)) continue;
         const need = line.quantity * amount;
+        const entry = (selling[stockId] ??= { kind: "sold", amount: 0, sales: 0, total: left[stockId], at: event.sale.createdAt, until: event.sale.createdAt });
+        entry.until = event.sale.createdAt;
         if (!counted && !stockAmountFits(need, left[stockId])) {
           short.add(stockId);
+          entry.ranOut = true;
           continue;
         }
         left[stockId] = snap(left[stockId] - need);
         used[stockId] = snap(used[stockId] + need);
+        entry.amount = snap(entry.amount + need);
+        entry.total = left[stockId];
       }
+    // Count each sale once per item, even when two lines use it.
+    for (const id of new Set(event.sale.lines.flatMap((line) => (line.stockUses ?? original.get(line.productId) ?? recipes.get(line.productId) ?? []).map((use) => use.stockId))))
+      if (selling[id]) selling[id].sales++;
   }
-  return { left, used, start, short, peak };
+  for (const id of Object.keys(selling)) flush(id);
+  return { left, used, start, short, peak, log };
+}
+
+/** What a shift did with one stock item, added up from its activity. */
+export interface StockSummary {
+  /** Where it started. Items first tracked by an addition start from 0. */
+  start: number;
+  added: number;
+  removed: number;
+  /** The net change from totals entered by hand. */
+  adjusted: number;
+  sold: number;
+  /** What the sales left, before any closing count. */
+  expected: number;
+  counted?: number;
+}
+
+/**
+ * Everything that happened to each stock item on a shift: how it started, what was added,
+ * removed, set by hand and sold, and the closing count.
+ */
+export function stockActivity(shift: Shift, sales: Sale[]) {
+  const replay = stockReplay(shift, sales);
+  const entries: Record<string, StockEntry[]> = {};
+  const summary: Record<string, StockSummary> = {};
+  for (const [id, log] of Object.entries(replay.log)) {
+    const list = [...log];
+    const counted = shift.closedAt ? shift.closingStock?.[id] : undefined;
+    const expected = round(replay.left[id] ?? 0);
+    if (counted !== undefined) list.push({ kind: "counted", amount: counted, change: round(counted - expected), at: shift.closedAt! });
+    const total: StockSummary = { start: 0, added: 0, removed: 0, adjusted: 0, sold: 0, expected };
+    for (const entry of list) {
+      if (entry.kind === "start") total.start = entry.amount;
+      else if (entry.kind === "added") total.added = round(total.added + entry.amount);
+      else if (entry.kind === "removed") total.removed = round(total.removed + entry.amount);
+      else if (entry.kind === "set") total.adjusted = round(total.adjusted + entry.change);
+      else if (entry.kind === "sold") total.sold = round(total.sold + entry.amount);
+    }
+    if (counted !== undefined) total.counted = counted;
+    entries[id] = list;
+    summary[id] = total;
+  }
+  return { ...replay, entries, summary };
 }
 
 /** How much of each stock item is still on hand this shift. */
@@ -256,10 +339,44 @@ export function validCount(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1_000_000 && round(n) === n;
 }
 
-/** Shift numbers follow the register's opening order, even when tills overlap. */
-export function lastClosedShift(shifts: Shift[]) {
-  return shifts.reduce<Shift | undefined>((last, shift) =>
-    shift.closedAt && (!last || shift.number > last.number) ? shift : last, undefined);
+/** Shifts belong to the same booth when they share an organizer and an event. */
+export function boothKey(booking: Pick<Booking, "organizer" | "event"> | null | undefined) {
+  return JSON.stringify([booking?.organizer?.id ?? null, booking?.event?.id ?? null]);
+}
+
+/**
+ * The latest closed shift for the same organizer and event as `booking`. Stock only carries
+ * over inside a booth, so another event's or organizer's leftovers never start this one.
+ * Shift numbers follow the register's opening order, even when tills overlap.
+ */
+export function lastClosedShift(shifts: Shift[], bookings: readonly Booking[] | undefined, booking: Pick<Booking, "id" | "organizer" | "event"> | undefined) {
+  if (!booking) return undefined;
+  const key = boothKey(booking);
+  const byId = new Map((bookings ?? []).map((b) => [b.id, b]));
+  return shifts.reduce<Shift | undefined>((last, shift) => {
+    if (!shift.closedAt || shift.bookingId === booking.id || (last && shift.number <= last.number)) return last;
+    const own = shift.bookingId ? byId.get(shift.bookingId) : undefined;
+    return own && boothKey(own) === key ? shift : last;
+  }, undefined);
+}
+
+/**
+ * How each opening amount was set. An amount equal to the carried closing count is carried
+ * over, any other amount sent is a fresh count, and the rest is the saved starting amount.
+ */
+export function openingOrigin(
+  model: Pick<ReturnType<typeof openingStockModel>, "carried">,
+  sent: Record<string, number>,
+  opening: Record<string, number>,
+  previous?: Pick<Shift, "id" | "number" | "bookingId">,
+): StockOrigin | undefined {
+  const items: Record<string, StockStart> = {};
+  for (const id of Object.keys(opening))
+    items[id] = id in model.carried && (sent[id] === undefined || sent[id] === model.carried[id]) ? "carried"
+      : sent[id] !== undefined ? "counted" : "saved";
+  if (!Object.keys(items).length) return undefined;
+  const carried = Object.values(items).includes("carried");
+  return { items, ...(carried && previous ? { from: { id: previous.id, number: previous.number, ...(previous.bookingId ? { bookingId: previous.bookingId } : {}) } } : {}) };
 }
 
 export function openingStockModel(menu: Product[], catalog: StockItem[] | undefined, previous?: Shift) {
@@ -376,6 +493,7 @@ export function setShiftStock(
   stockItems: StockItem[] | undefined,
   now: Record<string, number>,
   at = new Date().toISOString(),
+  by?: string,
 ) {
   const ids = Object.keys(now).filter((id) => validCount(now[id]));
   if (!ids.length) return shift;
@@ -387,7 +505,7 @@ export function setShiftStock(
     if (!tracked.some((i) => i.id === id)) tracked.push({
       id: item.id, name: item.name, unit: item.unit, ...(item.tillOnly ? { tillOnly: true } : {}),
     });
-    sets.push({ stockId: id, amount: now[id], at });
+    sets.push({ stockId: id, amount: now[id], at, ...(by ? { by } : {}) });
   }
   return {
     ...shift,

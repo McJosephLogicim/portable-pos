@@ -148,6 +148,13 @@
       "when": 1796207662144,
       "tag": "0020_sale_splits",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796376784278,
+      "tag": "0021_stock_origin",
+      "breakpoints": true
     }
   ]
 }

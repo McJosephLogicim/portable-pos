@@ -5,7 +5,7 @@ import { reopenShift, reopenShiftProblem } from "./reopen-shift";
 import { adjustTillCount, type TillCount } from "./till-counts";
 import { demoMenu, demoStockItems } from "./demo-menu";
 import { checkCount, type CashCount } from "./cash";
-import { changeMenuItem, checkClosing, checkOpening, lastClosedShift, mergeLeftovers, openingStockModel, rentExpenseProblem, setShiftStock, shiftTotals, stockReplay, updateShiftMenu, type MenuItemChange } from "./domain";
+import { changeMenuItem, checkClosing, boothKey, checkOpening, lastClosedShift, mergeLeftovers, openingOrigin, openingStockModel, rentExpenseProblem, setShiftStock, shiftTotals, stockReplay, updateShiftMenu, type MenuItemChange } from "./domain";
 import { batchIngredientProblem, checkPrepRecipes, duplicateSku, hasStockCostAmounts, pricingInCurrency, round, withoutMenuCosts, withoutStockCosts } from "./stock";
 import { changeMenuCategories, menuCategoryNames, type MenuCategoryChange } from "./menu-categories";
 import { demoPlan } from "./demo-plan";
@@ -206,8 +206,10 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       if (!state.menu.length) throw Error("Add a menu item before opening the till.");
       const checklist = business.settings.checklist ?? [];
       const catalog = business.settings.stockItems;
-      const model = openingStockModel(state.menu, catalog, lastClosedShift(state.shifts));
+      const previous = lastClosedShift(state.shifts, state.bookings, state.bookings?.find((b) => b.id === input.bookingId));
+      const model = openingStockModel(state.menu, catalog, previous);
       const stock = checkOpening(state.menu, catalog, checklist, input.stock, input.checked, model);
+      const stockOrigin = openingOrigin(model, input.stock, stock, previous);
       const openingCount = checkCount(input.openingCount, input.openingCash);
       if (!input.bookingId) throw Error("Pick a scheduled shift to start. Add one on Shifts first.");
       const booking = state.bookings?.find((b) => b.id === input.bookingId);
@@ -235,6 +237,7 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
         ),
         ...(operation ? { id: booking.id, openedAt: operation.at } : {}),
         ...(Object.keys(stock).length ? { stock } : {}),
+        ...(stockOrigin ? { stockOrigin } : {}),
         ...(openingCount ? { openingCount } : {}),
         openedBy: state.me?.name,
         bookingId: booking.id,
@@ -496,6 +499,9 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       const picked = state.shifts.filter((s) => input.shiftIds.includes(s.id));
       if (picked.some((s) => !s.closedAt)) throw Error("Close every shift you picked before merging what's left.");
       if (picked.some((s) => s.mergedAt)) throw Error("Some of these leftovers were already merged. Open the list again.");
+      const byId = new Map((state.bookings ?? []).map((b) => [b.id, b]));
+      if (new Set(picked.map((s) => boothKey(s.bookingId ? byId.get(s.bookingId) : null))).size > 1)
+        throw Error("Merge shifts from one organizer and event at a time.");
       const total = mergeLeftovers(picked, business.settings.stockItems);
       const mergedAt = new Date().toISOString();
       return {

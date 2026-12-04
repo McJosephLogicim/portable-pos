@@ -425,6 +425,18 @@ test("an open till can add and correct stock and float, then share each payment 
   await stockSection.getByRole("button", { name: /Paper cups/ }).click();
   await expect(stock.getByRole("button", { name: "Set total" })).toHaveAttribute("aria-pressed", "true");
   await expect(stock.getByLabel("New count")).toHaveValue("8");
+  // The sheet lists what happened to this item on the shift.
+  await expect(stock.getByText("Added", { exact: true })).toBeVisible();
+  await expect(stock.getByText("+8", { exact: true })).toBeVisible();
+  await stock.getByRole("button", { name: "Remove", exact: true }).click();
+  await stock.getByLabel("Quantity to remove").fill("9");
+  await expect(stock.getByRole("button", { name: "Save changes" })).toHaveAttribute("data-blocked", "Only 8 pieces on hand.");
+  await stock.getByLabel("Quantity to remove").fill("1");
+  await stock.getByRole("button", { name: "Save changes" }).click();
+  await expect(stock).toBeHidden();
+  await stockSection.getByRole("button", { name: /Paper cups/ }).click();
+  await expect(stock.getByText("Removed", { exact: true })).toBeVisible();
+  await expect(stock.getByLabel("New count")).toHaveValue("7");
   await stock.getByLabel("New count").fill("5");
   await stock.getByRole("button", { name: "Save changes" }).click();
   await expect(stock).toBeHidden();
@@ -489,7 +501,8 @@ test("an open till can add and correct stock and float, then share each payment 
   await expect(text).toContainText("Cash ₱0 − ₱50 = −₱50");
   expect((await text.innerText()).match(/^Cash ₱0 − ₱50 = −₱50$/gm)).toHaveLength(1);
   await expect(text.getByText("− ₱50", { exact: true })).toHaveCSS("color", red);
-  await expect(text).toContainText("Paper cups 8 / 0 / 5");
+  await expect(text).toContainText("Paper cups: Started 0 pieces · +8 added · −1 removed · −2 set by hand · 0 sold · 5 pieces left");
+  await expect(text).toContainText("· −1 removed · Ana Cruz");
   await expect(text).toContainText("= Expected ₱2,950");
   await expect(text).toContainText("CASH ADDED (included in float)");
   await expect(text).toContainText("₱50 · From team · Bea Santos");

@@ -109,8 +109,10 @@ const expense = z.object({
 const event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stockCount"), id: z.uuid(), shiftId: z.uuid(), at: z.iso.datetime({ offset: true }),
     item: z.object({ id: key, name: z.string().trim().min(1).max(120), unit: z.string().trim().min(1).max(32) }),
-    amount: z.number().min(0).max(1000000), addition: z.boolean(), previous: z.number().finite().nullable(),
-  }),
+    // An addition below zero takes stock out, like spoiled or given-away items.
+    amount: z.number().min(-1000000).max(1000000), addition: z.boolean(), previous: z.number().finite().nullable(),
+    by: z.string().trim().max(80).optional(),
+  }).refine((event) => event.addition || event.amount >= 0, { message: "Enter a stock count from 0 to 1,000,000." }),
   z.object({ type: z.literal("reversal"), id: z.uuid(), shiftId: z.uuid(), targetId: z.uuid(),
     at: z.iso.datetime({ offset: true }), reason: z.string().trim().min(1).max(500),
     approval: z.string().regex(/^[A-Za-z0-9+/]{342}==$/),

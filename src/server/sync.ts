@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { makeSale, priceLines, shiftTotals, stockReplay, totalLines, validCount } from "../lib/domain";
 import { reversalLabel } from "../lib/reversal-approval";
 import { applyStockCount, tillStockItems } from "../lib/till-counts";
+import { round } from "../lib/stock";
 import { closingNeedsForShift } from "../lib/closing-needs";
 import { sourceMatches } from "../lib/expense-source";
 import type { Product, ReversalEvent, Shift, StockCountEvent, StockItem, SyncIssue } from "../lib/types";
@@ -95,7 +96,7 @@ async function checkStockMovement(tx: Transaction, current: Shift, event: StockC
     .filter((sale) => Date.parse(sale.createdAt) <= at);
   const left = stockReplay(prior, sold).left[event.item.id] ?? null;
   if (!event.addition && left !== event.previous) return "Stock changed on another device. Reopen the item to check its count.";
-  if (event.addition && (!event.amount || !validCount((left ?? 0) + event.amount))) return "Reopen the item to check the quantity added.";
+  if (event.addition && (!event.amount || !validCount(round((left ?? 0) + event.amount)))) return "Reopen the item to check the quantity added or removed.";
 }
 
 async function reverseSavedSale(tx: Transaction, shift: typeof shifts.$inferSelect, event: ReversalEvent,

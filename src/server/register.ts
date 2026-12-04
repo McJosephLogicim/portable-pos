@@ -3,11 +3,11 @@ import { checkClosingNeeds } from "../lib/closing-needs";
 import { reopenShift, reopenShiftProblem } from "../lib/reopen-shift";
 import { commandBase, digest } from "../lib/offline-command";
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { adjustTillCount } from "../lib/till-counts";
 import { checkCount } from "../lib/cash";
 import { changeMenuCategories, menuCategoryNames } from "../lib/menu-categories";
-import { changeMenuItem, checkClosing, checkOpening, mergeLeftovers, openingStockModel, rentExpenseProblem, setShiftStock, updateShiftMenu } from "../lib/domain";
+import { changeMenuItem, checkClosing, boothKey, checkOpening, mergeLeftovers, openingOrigin, openingStockModel, rentExpenseProblem, setShiftStock, updateShiftMenu } from "../lib/domain";
 import {
   currencyDigits,
   defaultSettings,
@@ -358,23 +358,33 @@ export async function runCommand(
       const settings = business.settings ?? defaultSettings(business.currency);
       const checklist = settings.checklist ?? [];
       let extraStockItems: StockItem[] = [];
-      let stock, openingCount;
+      let stock, openingCount, stockOrigin;
       if (!joined || offline) {
         ensure(
           business.menu.length,
           "Add a menu item before opening the till.",
         );
         const handoffShiftId = offline?.request.handoffShiftId;
+        // Stock only carries over between shifts of the same organizer and event.
+        const [booth] = bookingId ? await tx.select({ organizer: bookings.organizer, event: bookings.event }).from(bookings)
+          .where(and(eq(bookings.id, bookingId), eq(bookings.businessId, business.id))) : [];
         // Replaying sales needs the handoff the phone used when it opened the till.
-        const [previous] = offline && !handoffShiftId ? [] : await tx.select().from(shifts)
+        const [found] = (offline || !booth) && !handoffShiftId ? [] : await tx.select({ shift: shifts }).from(shifts)
+          .leftJoin(bookings, eq(bookings.id, shifts.bookingId))
           .where(and(eq(shifts.businessId, business.id), isNotNull(shifts.closedAt),
-            handoffShiftId ? eq(shifts.id, handoffShiftId) : undefined))
+            handoffShiftId ? eq(shifts.id, handoffShiftId) : and(
+              isNotNull(bookings.id), ne(shifts.bookingId, bookingId!),
+              sql`${bookings.organizer}->>'id' is not distinct from ${booth.organizer?.id ?? null}`,
+              sql`${bookings.event}->>'id' is not distinct from ${booth.event?.id ?? null}`,
+            )))
           .orderBy(desc(shifts.number)).limit(1);
+        const previous = found?.shift;
         ensure(!handoffShiftId || previous, "The closing counts used to open this till are unavailable.", 409);
         const model = openingStockModel(business.menu, settings.stockItems, previous && presentShift(previous, business.currency));
         extraStockItems = model.extra;
         try {
           stock = checkOpening(business.menu, settings.stockItems, checklist, cmd.stock, cmd.checked, model);
+          stockOrigin = openingOrigin(model, cmd.stock, stock, previous && presentShift(previous, business.currency));
           openingCount = checkCount(cmd.openingCount, cmd.openingCash);
         } catch (error) {
           ensure(false, (error as Error).message);
@@ -424,6 +434,7 @@ export async function runCommand(
         const [opened] = await tx.insert(shifts).values({
           id: used ? undefined : bookingId,
           stock: stock && Object.keys(stock).length ? stock : null,
+          stockOrigin: stockOrigin ?? null,
           openingCount: openingCount ?? null,
           openingPhotos: cmd.openingPhotos ?? null,
           openedBy: me.name || null,
@@ -482,6 +493,12 @@ export async function runCommand(
       ensure(rows.length === new Set(cmd.shiftIds).size, "A shift you picked isn't on this account anymore.", 404);
       ensure(rows.every((r) => r.closedAt), "Close every shift you picked before merging what's left.", 409);
       ensure(rows.every((r) => !r.mergedAt), "Some of these leftovers were already merged. Open the list again.", 409);
+      const boothIds = [...new Set(rows.flatMap((r) => r.bookingId ? [r.bookingId] : []))];
+      const booths = boothIds.length ? await tx.select({ id: bookings.id, organizer: bookings.organizer, event: bookings.event })
+        .from(bookings).where(and(eq(bookings.businessId, business.id), inArray(bookings.id, boothIds))) : [];
+      const boothOf = new Map(booths.map((b) => [b.id, boothKey(b)]));
+      ensure(new Set(rows.map((r) => (r.bookingId && boothOf.get(r.bookingId)) ?? boothKey(null))).size <= 1,
+        "Merge shifts from one organizer and event at a time.", 409);
       const settings = business.settings ?? defaultSettings(business.currency);
       const total = mergeLeftovers(rows.map((r) => presentShift(r, business.currency)), settings.stockItems);
       ensure(Object.keys(total).length, "These shifts didn't track any stock or prep items.", 409);

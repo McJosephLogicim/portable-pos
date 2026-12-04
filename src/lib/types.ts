@@ -151,9 +151,19 @@ export interface StockSet {
   /** This event counted an existing catalog or menu item. */
   catalogItem?: true;
   stockId: string;
+  /** With `addition`, what came in, or went out when negative. Otherwise the new total. */
   amount: number;
   /** ISO time it was set. */
   at: string;
+  /** Who made the change. */
+  by?: string;
+}
+/** Where an opening amount came from. */
+export type StockStart = "counted" | "carried" | "saved";
+export interface StockOrigin {
+  items: Record<string, StockStart>;
+  /** The closed shift of the same organizer and event whose closing counts were carried over. */
+  from?: { id: string; number: number; bookingId?: string };
 }
 export interface StockUse {
   stockId: string;
@@ -231,6 +241,8 @@ export interface Shift {
   difference?: number;
   /** Opening count of each stock item, by stock item id. */
   stock?: Record<string, number>;
+  /** How each opening amount was set: counted, carried over, or the saved starting amount. */
+  stockOrigin?: StockOrigin;
   /** What was counted at closing, by stock item id. */
   closingStock?: Record<string, number>;
   /** Amounts on hand set during the shift, in the order they were set. Sales after each one take from it. */
@@ -305,9 +317,11 @@ export interface StockCountEvent {
   shiftId: string;
   at: string;
   item: Pick<StockItem, "id" | "name" | "unit">;
+  /** With `addition`, what came in, or went out when negative. Otherwise the new total. */
   amount: number;
   addition: boolean;
   previous: number | null;
+  by?: string;
 }
 export interface ReversalEvent {
   type: "reversal";

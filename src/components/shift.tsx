@@ -227,7 +227,8 @@ function OpenShift({
   const [confirmJoin, setConfirmJoin] = useState(false);
   const [openingPhotos, setOpeningPhotos] = useState<string[]>([]);
   const [photosBusy, setPhotosBusy] = useState(false);
-  const { items: tracked, limits, carried } = openingStockModel(state.menu, business.settings.stockItems, lastClosedShift(state.shifts));
+  const previous = lastClosedShift(state.shifts, state.bookings, booking);
+  const { items: tracked, limits, carried } = openingStockModel(state.menu, business.settings.stockItems, previous);
   const checklist = business.settings.checklist ?? [];
   const saved = Object.fromEntries(tracked.flatMap((i) => (i.onHand === undefined ? [] : [[i.id, i.onHand]])));
   const defaults = Object.fromEntries(Object.entries(carried).map(([id, amount]) => [id, String(amount)]));
@@ -286,8 +287,8 @@ function OpenShift({
       {tracked.length > 0 && (
         <OptionalStockCount
           title="Opening stock"
-          note={Object.keys(carried).length ? "Closing counts from the last shift are ready to use. Update any quantities that changed." : undefined}
-          help="Use the last shift’s closing counts or enter updated quantities. Other stock and prep items can start from their saved amounts. Menu items set to Count it need a count."
+          note={Object.keys(carried).length ? "Closing counts from the last shift of this organizer and event are ready to use. Update any quantities that changed." : undefined}
+          help="Use the closing counts from the last shift of the same organizer and event, or enter updated quantities. Other stock and prep items can start from their saved amounts. Menu items set to Count it need a count."
           items={tracked}
           photos={itemPhotos(state.menu)}
           required={limits}

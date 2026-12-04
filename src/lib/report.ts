@@ -3,7 +3,8 @@ import { closingNeedLabel } from "./closing-needs";
 import { itemPhotos } from "./item-photos";
 import { joinLink } from "./join-link";
 import { countRows, type CashCount } from "./cash";
-import { shiftTotals, stockReplay } from "./domain";
+import { shiftTotals, stockActivity } from "./domain";
+import { carriedFromName, stockChangeLines, stockSummaryText } from "./stock-activity";
 import { brandShareText } from "./share-brand";
 import { shiftName } from "./shift-name";
 import { round, stockModel, unitText } from "./stock";
@@ -16,6 +17,14 @@ export interface StockRow {
   unit: string;
   image?: string;
   start: number;
+  /** Brought in, taken out, and the net change from totals set by hand during the shift. */
+  added: number;
+  removed: number;
+  adjusted: number;
+  /** Hand-made changes, one line each, like "2:30 PM · +10 added · Ana". */
+  changes: string[];
+  /** Where it started, like "Carried over from Night market • Dec 3 • Shift 1". */
+  origin?: string;
   used: number;
   /** What should be left after the sales. */
   expected: number;
@@ -116,19 +125,26 @@ export function shiftReport(
   const top = hours.reduce<{ label: string; total: number } | undefined>((a, b) => (!a || b.total > a.total ? b : a), undefined);
 
   const { items } = stockModel(shift.settings.stockItems, shift.menu);
-  const replay = stockReplay(shift, sales);
+  const replay = stockActivity(shift, sales);
   const stock: StockRow[] = Object.keys(replay.left).map((id) => {
     const item = items.find((i) => i.id === id);
     const image = photos.get(id);
-    // Tracked from mid-shift: it starts from the first amount set.
-    const start = replay.start[id] ?? 0;
+    const unit = item?.unit ?? "piece";
+    const summary = replay.summary[id];
     const used = shift.usedStock?.[id] ?? round(replay.used[id] ?? 0);
+    const origin = replay.entries[id]?.[0];
     return {
       id,
       name: item?.name ?? "Stock item",
-      unit: item?.unit ?? "piece",
+      unit,
       ...(image ? { image } : {}),
-      start,
+      start: summary.start,
+      added: summary.added,
+      removed: summary.removed,
+      adjusted: summary.adjusted,
+      changes: stockChangeLines(replay.entries[id] ?? [], unit, time),
+      ...(origin?.kind === "start" && origin.origin === "carried"
+        ? { origin: `Carried over from ${carriedFromName(shift, { business, bookings: extra.bookings })}` } : {}),
       used,
       expected: round(replay.left[id]),
       ...(shift.closingStock?.[id] !== undefined ? { counted: shift.closingStock[id] } : {}),
@@ -262,13 +278,15 @@ export function reportLines(r: ShiftReport, fmt: Format): ReportLine[] {
     for (const s of r.sold) out.push(`${s.name} ${s.quantity}`);
   }
   if (r.stock.length) {
-    out.push("", "STOCK (start / used / left)");
+    out.push("", "STOCK");
     for (const s of r.stock) {
       const left = s.counted ?? s.expected;
-      let line = `${s.name} ${num(s.start)} / ${num(s.used)} / ${unitText(left, s.unit)}`;
+      let line = `${s.name}: ${stockRowText(s)} · ${unitText(left, s.unit)} left`;
       const off = s.counted !== undefined ? round(s.counted - s.expected) : 0;
       if (off) line += ` (${off > 0 ? "+" : ""}${num(off)} vs expected)`;
       out.push(line);
+      if (s.origin) out.push(`  ${s.origin}`);
+      for (const change of s.changes) out.push(`  ${change}`);
     }
   }
   if (r.closingNeeds?.length) {
@@ -310,6 +328,11 @@ export function plainReportText(lines: ReportLine[]) {
 
 export function reportText(r: ShiftReport, fmt: Format) {
   return plainReportText(reportLines(r, fmt));
+}
+
+/** "Started 20 · +10 added · −3 removed · 12 sold" for one report row. */
+export function stockRowText(s: StockRow) {
+  return stockSummaryText({ ...s, sold: s.used }, s.unit);
 }
 
 function num(n: number) {

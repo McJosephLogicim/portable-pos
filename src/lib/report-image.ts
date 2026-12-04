@@ -1,7 +1,7 @@
 import { countRows } from "./cash";
 import { APP_NAME, appIcons, leaderboardCrown } from "./app-brand";
 import type { LeaderboardShare } from "./insights";
-import { differenceText, expenseSourceLabel, floatSourceLabel, paymentAmounts, type ShiftReport } from "./report";
+import { differenceText, expenseSourceLabel, floatSourceLabel, paymentAmounts, stockRowText, type ShiftReport } from "./report";
 import { itemInitials } from "./item-photos";
 import { round, unitText } from "./stock";
 import { leaderboardColors } from "./theme";
@@ -434,36 +434,46 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   }
 
   /* ---------- stock ---------- */
-  const stockRowHeight = (s: ShiftReport["stock"][number]) => s.counted !== undefined && round(s.counted - s.expected) ? 70 : 52;
+  // Each item: what's left, how it started and moved, then any hand-made changes.
+  const stockNotes = (s: ShiftReport["stock"][number]) => {
+    const shown = s.changes.length > 6 ? s.changes.slice(0, 5) : s.changes;
+    const more = s.changes.length - shown.length;
+    return [...(s.origin ? [s.origin] : []), ...shown, ...(more ? [`${more} more changes`] : [])];
+  };
+  const stockOff = (s: ShiftReport["stock"][number]) => s.counted !== undefined ? round(s.counted - s.expected) : 0;
+  const stockRowHeight = (s: ShiftReport["stock"][number]) => 52 + stockNotes(s).length * 19 + (stockOff(s) ? 18 : 0);
   for (const [part, group] of sections(r.stock, stockRowHeight, 10)) {
-    const rows = group.map((s) => {
-      const left = s.counted ?? s.expected;
-      const off = s.counted !== undefined ? round(s.counted - s.expected) : 0;
-      return { s, left, off };
-    });
-    const heights = rows.map((x) => (x.off ? 70 : 52));
+    const heights = group.map(stockRowHeight);
     card(heights.reduce((a, b) => a + b, 0) - 10, (ctx, top) => {
       let ty = top;
-      rows.forEach(({ s, left, off }, i) => {
+      group.forEach((s, i) => {
         const start = L + 44;
+        const left = s.counted ?? s.expected;
+        const off = stockOff(s);
+        if (i) divider(ctx, ty - 10);
         itemPreview(ctx, s, L, ty, 34);
         text(ctx, fit(s.name, font(15, 500), 196), start, ty, font(15, 500), ink);
         text(ctx, `${unitText(left, s.unit)} left`, R, ty + 1, font(14), ink2, "right");
-        text(ctx, `Opened ${round(s.start)} · Used ${round(s.used)}`, start, ty + 23, font(12.5), ink2);
+        text(ctx, fit(stockRowText(s), font(12.5), R - start), start, ty + 23, font(12.5), ink2);
+        let ly = ty + 43;
+        for (const note of stockNotes(s)) {
+          text(ctx, fit(note, font(12.5), R - start), start, ly, font(12.5), ink2);
+          ly += 19;
+        }
         if (off) {
-          dot(ctx, start, ty + 48, dangerDot);
+          dot(ctx, start, ly + 7, dangerDot);
           text(
             ctx,
             off < 0 ? `${unitText(-off, s.unit)} missing` : `${unitText(off, s.unit)} more than expected`,
             start + 16,
-            ty + 41,
+            ly,
             font(13.5),
             off < 0 ? danger : ink2,
           );
         }
         ty += heights[i];
       });
-    }, part ? "Stock · continued" : "Stock", "left of what you opened with", group.map((s) => s.image));
+    }, part ? "Stock · continued" : "Stock", undefined, group.map((s) => s.image));
   }
 
   /* ---------- the drawer, step by step ---------- */

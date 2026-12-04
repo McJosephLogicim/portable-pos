@@ -37,6 +37,7 @@ export function presentShift(
     countedCash: row.countedCash ?? undefined,
     difference: row.difference ?? undefined,
     ...(row.stock ? { stock: row.stock } : {}),
+    ...(row.stockOrigin ? { stockOrigin: row.stockOrigin } : {}),
     ...(row.bookingId ? { bookingId: row.bookingId } : {}),
     ...(row.checklist ? { checklist: row.checklist } : {}),
     ...(row.closingStock ? { closingStock: row.closingStock } : {}),

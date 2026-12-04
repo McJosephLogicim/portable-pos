@@ -296,7 +296,9 @@ export async function queueCommand(key: string, action: LocalAction) {
   const input = action.action === "close" ? { ...action, shiftId: action.shiftId ?? initial.shift?.id } : action;
   const { pin, ...body } = { pin: undefined as string | undefined, ...input };
   const scope = business.id + ":" + initial.deviceId;
-  const previous = input.action === "open" ? lastClosedShift(initial.shifts) : undefined;
+  const previous = input.action === "open"
+    ? lastClosedShift(initial.shifts, initial.bookings, initial.bookings?.find((b) => b.id === input.bookingId))
+    : undefined;
   // Keep the quantities the phone sold against, even if another till closes before sync.
   const commandBody = input.action === "open" && previous
     ? { ...body, stock: { ...openingStockModel(initial.menu, business.settings.stockItems, previous).carried, ...input.stock } }
@@ -519,9 +521,11 @@ export function saveStockCount(key: string, shiftId: string, id: string, change:
     const checked = adjustTillCount(shift, current.sales, catalog, change);
     const item = tillStockItems(checked, catalog).find((entry) => entry.id === change.stockId)!;
     const amount = change.addition ? round(change.amount - (change.previous ?? 0)) : change.amount;
-    if (change.addition && amount <= 0) throw Error("Enter a positive quantity to add.");
+    if (change.addition && !amount) throw Error("Enter a quantity to add or remove.");
+    const by = current.me?.name?.trim().slice(0, 80);
     const event: StockCountEvent = { id, shiftId, type: "stockCount", at: new Date().toISOString(),
-      item: { id: item.id, name: item.name, unit: item.unit }, amount, previous: change.previous, addition: Boolean(change.addition) };
+      item: { id: item.id, name: item.name, unit: item.unit }, amount, previous: change.previous, addition: Boolean(change.addition),
+      ...(by ? { by } : {}) };
     const next = applyStockCount(shift, event, catalog);
     return { ...current, shift: next, shifts: current.shifts.map((s) => s.id === shiftId ? next : s), pending: [...current.pending, event] };
   });

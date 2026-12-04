@@ -28,6 +28,7 @@ import type {
   Settings,
   ShiftSettings,
   Tender,
+  StockOrigin,
   StockSet,
 } from "../lib/types";
 
@@ -84,6 +85,8 @@ export const shifts = register
       // Null for shifts opened before settings existed (cash, QR and card).
       settings: jsonb().$type<ShiftSettings>(),
       stock: jsonb().$type<Record<string, number>>(),
+      // How each opening amount was set, and which shift's closing counts carried over.
+      stockOrigin: jsonb("stock_origin").$type<StockOrigin>(),
       bookingId: uuid("booking_id"),
       checklist: jsonb().$type<string[]>(),
       closingStock: jsonb("closing_stock").$type<Record<string, number>>(),
