@@ -53,7 +53,7 @@ export function commandLabel(request: OfflineRequest) {
 // Generate the same immutable URL when another offline edit reuses a saved photo.
 export async function prepareCommandPhotos(value: unknown, scope: string) {
   const json = JSON.stringify(value);
-  const proof = privateCommandPhotos((value as { action?: unknown } | null)?.action);
+  const proof = privateCommandPhotos((value as { action?: unknown } | null)?.action, value as { details?: unknown } | null);
   const photos: Record<string, string> = {};
   const urls = new Map<string, string>();
   for (const match of json.matchAll(/"(data:image\/(?:webp|png|jpeg);base64,[A-Za-z0-9+/=]+)"/g)) {

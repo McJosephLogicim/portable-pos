@@ -12,6 +12,7 @@ import {
   ListChecks,
   Users,
   UserRound,
+  IdCard,
   Coins,
   Percent,
   Store,
@@ -30,6 +31,8 @@ import type {
 import { amountText, parseMoney } from "@/lib/domain";
 import type { OwnerAction } from "@/lib/demo";
 import { ChecklistPage, TeamPage } from "./team";
+import { StaffDetailsSheet } from "./staff-details";
+import { staffDetailsDone, staffSteps, stepsDone } from "@/lib/staff-details";
 import { OrganizersPage } from "./organizer-settings";
 import { plural, useRecordSave } from "./records";
 import { currencyDigits, isSimpleMode, paymentKinds, slugId } from "@/lib/settings";
@@ -1249,7 +1252,9 @@ function ProfileCard(props: SettingsProps) {
   const [error, setError] = useState("");
   const [name, setName] = useState(me?.name ?? "");
   const [saving, setSaving] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(false);
   if (!me) return null;
+  const detailsLeft = staffSteps.length - stepsDone(me.details);
   // Saves on its own when the field loses focus, or on the keyboard's Done or Enter.
   async function saveName() {
     const next = name.trim();
@@ -1307,8 +1312,29 @@ function ProfileCard(props: SettingsProps) {
           see it, change it or remove it.
         </Explain>
       </div>
+      <Row
+        icon={<IdCard size={18} strokeWidth={1.8} />}
+        title="Staff details"
+        description={staffDetailsDone(me.details) ? "Contact, emergency contact and ID"
+          : detailsLeft === staffSteps.length ? "For staff records and events" : `${detailsLeft} of ${staffSteps.length} steps left`}
+        detail={!staffDetailsDone(me.details) && <span className="dot warn" aria-label="Not finished" />}
+        onClick={() => setEditingDetails(true)}
+      />
       {props.onAccounts && (
         <Row icon={<UserRound size={18} strokeWidth={1.8} />} title="Switch account" onClick={props.onAccounts} />
+      )}
+      {editingDetails && (
+        <StaffDetailsSheet
+          self
+          name={me.name}
+          details={me.details}
+          onClose={() => setEditingDetails(false)}
+          onSave={async (input) => {
+            await props.onAction({ action: "profile", ...input });
+            props.onSaved("Staff details saved");
+            return true;
+          }}
+        />
       )}
       {error && (
         <p className="alert" role="alert">

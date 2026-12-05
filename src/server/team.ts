@@ -29,10 +29,11 @@ export function presentMember(row: MemberRow, primaryOwnerId: string): Member {
     joined: Boolean(row.userId),
     ...(!row.userId && row.inviteCode ? { inviteCode: row.inviteCode } : {}),
     ...(row.photo ? { photo: row.photo } : {}),
+    ...(row.details ? { details: row.details } : {}),
   };
 }
 export function presentMe(row: MemberRow): Me {
-  return { memberId: row.id, name: row.name, roles: row.roles, owner: row.owner, rate: row.rate, ...(row.photo ? { photo: row.photo } : {}) };
+  return { memberId: row.id, name: row.name, roles: row.roles, owner: row.owner, rate: row.rate, ...(row.photo ? { photo: row.photo } : {}), ...(row.details ? { details: row.details } : {}) };
 }
 export function presentBooking(row: typeof bookings.$inferSelect): Booking {
   return {
@@ -183,6 +184,7 @@ export async function resolveAccess(
         name: ownerName(actor),
         roles: ["cashier", "server"],
         photo: null,
+        details: null,
         rate: 0,
         owner: true,
         createdAt: owned.createdAt,

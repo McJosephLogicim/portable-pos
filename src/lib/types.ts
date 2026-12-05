@@ -365,6 +365,23 @@ export interface Member {
   /** Pending invites only, for the owner: the code in their /i/ link. */
   inviteCode?: string;
   photo?: string;
+  /** Staff records. Only the person and the business owners see them. */
+  details?: StaffDetails;
+}
+/** What the team fills in for staff records, event coordination and emergencies. */
+export interface StaffDetails {
+  /** YYYY-MM-DD. */
+  birthday?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  emergencyName?: string;
+  emergencyRelationship?: string;
+  emergencyPhone?: string;
+  /** A private photo of any government-issued ID. */
+  validId?: string;
+  /** A private photo of a health ID or certificate. Optional. */
+  healthId?: string;
 }
 /** The joined teammates visible to everyone in the business. */
 export type TeamRosterMember = Pick<Member, "id" | "name" | "owner" | "primaryOwner">;
@@ -376,6 +393,7 @@ export interface Me {
   roles: Role[];
   owner: boolean;
   photo?: string;
+  details?: StaffDetails;
 }
 export interface Place {
   name: string;
