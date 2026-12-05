@@ -640,9 +640,10 @@ export async function runCommand(
       if (!shift.closedAt) {
         ensure(me.owner || await activeTill(tx, [shift], { till: shift.id, deviceId: cmd.deviceId }, { id: member.id, primaryOwner }),
           "Only the shift’s staff or a business owner can close its till.", 403);
-        ensure(await tillBooking(tx, shift), "Link this till to a shift before closing.", 409);
+        const booking = await tillBooking(tx, shift);
+        ensure(booking, "Link this till to a shift before closing.", 409);
         const spent = await tx.select().from(expenses).where(eq(expenses.shiftId, shift.id));
-        const rentProblem = rentExpenseProblem(shift.id, spent.map(presentExpense));
+        const rentProblem = rentExpenseProblem(shift.id, spent.map(presentExpense), booking);
         ensure(!rentProblem, rentProblem || "", 409);
         // Sales still on other authorized phones are added when they sync.
         const present = presentShift(shift, business.currency);

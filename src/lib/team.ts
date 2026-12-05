@@ -352,6 +352,7 @@ export function redactBooking(b: Booking, me: Me): Booking {
     ...b,
     hit: b.quota > 0 && (b.sales ?? 0) >= b.quota,
     rent: undefined,
+    rentDue: (b.rent ?? 0) > 0,
     sales: undefined,
     expenses: undefined,
     staff: b.staff.map((s) => (s.memberId === me.memberId ? s : { ...s, salary: undefined })),

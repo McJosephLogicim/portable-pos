@@ -429,8 +429,10 @@ export interface Booking {
   /** People needed. */
   seats: number;
   staff: StaffSlot[];
-  /** Legacy scheduled rent, owner only. Profit uses logged expenses instead. */
+  /** Rent or booth fee, owner only. When set, the till must log Rent before closing. Profit uses logged expenses instead. */
   rent?: number;
+  /** Shared with the team in place of the amount: rent is set, so the till must log Rent before closing. */
+  rentDue?: boolean;
   /** Sales that earn the incentive. 0 means no quota. */
   quota: number;
   /** Paid to each person on the shift when sales reach the quota. */

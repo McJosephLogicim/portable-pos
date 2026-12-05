@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import type { OwnerAction } from "@/lib/demo";
 import { RequestFailure } from "@/lib/client";
-import { amountText, parseMoney, shiftTotals, totalsForRecords } from "@/lib/domain";
+import { amountText, parseMoney, rentDue, shiftTotals, totalsForRecords } from "@/lib/domain";
 import { blocked, reject, type Reason } from "@/lib/reject";
 import { scheduleText, scheduledShiftText } from "@/lib/report";
 import { shiftKey } from "@/lib/sales-filter";
@@ -401,7 +401,7 @@ function ShiftMoney({ booking: b, profit: p, started, currency, onSales, onSalar
       {b.quota > 0 && <p>{b.incentive
         ? <>When sales reach the {fmt(b.quota)} quota, everyone on the shift earns <strong>{fmt(b.incentive)}</strong> on top of their pay.</>
         : <>The quota is the sales this shift aims for. No incentive is set, so reaching it doesn't change anyone's pay.</>}</p>}
-      {p && <p>Log Rent in Expenses before closing the till.</p>}
+      {rentDue(b) && <p>Rent is set for this shift, so log Rent in Expenses before closing the till.</p>}
     </Explain>
   );
   const amount = <Money value={!p ? b.quota : breakEven ? p.costs : p.sales} currency={currency} className="tile-num grow" />;
@@ -1016,6 +1016,7 @@ interface Draft {
   event: string;
   seats: number;
   staff: { memberId: string; name: string; role: ShiftRole; salary: string }[];
+  rent: string;
   quota: string;
   incentive: string;
 }
@@ -1091,6 +1092,7 @@ export function BookingEditor({
       event: booking?.event?.name ?? "",
       seats: booking?.seats ?? base?.seats ?? 2,
       staff: (booking?.staff ?? []).map((s) => ({ ...s, salary: money(s.salary) })),
+      rent: money(booking?.rent),
       quota: money(booking?.quota),
       incentive: money(booking?.incentive),
     };
@@ -1124,6 +1126,7 @@ export function BookingEditor({
     try {
       const staff = d.staff.map((s) => ({ memberId: s.memberId, name: s.name, role: s.role, salary: parse(s.salary) }));
       if (staff.length > d.seats) throw Error("More people than seats. Add a seat or take someone off.");
+      const rent = parse(d.rent);
       const quota = parse(d.quota);
       const incentive = parse(d.incentive);
       if (bulk && !days.length) throw Error("No days match. Check the dates and weekdays.");
@@ -1137,7 +1140,7 @@ export function BookingEditor({
         event: tags.event,
         seats: d.seats,
         staff,
-        rent: booking?.rent ?? 0,
+        rent,
         quota,
         incentive,
       });
@@ -1358,6 +1361,21 @@ export function BookingEditor({
         <div className="stack gap-10">
           <p className="group-title">Money</p>
           <div className="card card-pad stack gap-14">
+            <MoneyField
+              label={bulk ? "Rent for each shift" : "Rent or booth fee"}
+              value={d.rent}
+              onChange={(v) => set({ rent: v })}
+              currency={currency}
+              help={{
+                title: "Rent",
+                body: (
+                  <>
+                    <p>Leave it at 0 if this spot has no rent.</p>
+                    <p>When it's set, the till asks for a Rent expense before it can close. Profit counts that logged expense, so rent isn't subtracted twice.</p>
+                  </>
+                ),
+              }}
+            />
             <div className="grid-2">
               <MoneyField
                 label="Sales quota"
