@@ -52,21 +52,14 @@ function cover(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number,
   ctx.restore();
 }
 
-function squircle(ctx: Ctx, x: number, y: number, size: number) {
-  const middle = size / 2;
-  const inset = size * 0.09;
-  const outer = size - inset;
+function circle(ctx: Ctx, x: number, y: number, size: number) {
   ctx.beginPath();
-  ctx.moveTo(x + middle, y);
-  ctx.bezierCurveTo(x + outer, y, x + size, y + inset, x + size, y + middle);
-  ctx.bezierCurveTo(x + size, y + outer, x + outer, y + size, x + middle, y + size);
-  ctx.bezierCurveTo(x + inset, y + size, x, y + outer, x, y + middle);
-  ctx.bezierCurveTo(x, y + inset, x + inset, y, x + middle, y);
+  ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
   ctx.closePath();
 }
 
 function drawAvatar(ctx: Ctx, img: Img, x: number, y: number, size: number, background: string) {
-  squircle(ctx, x, y, size);
+  circle(ctx, x, y, size);
   if (img) {
     ctx.save();
     ctx.clip();
@@ -160,8 +153,9 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     r.business.logo ? loadImage(r.business.logo) : Promise.resolve(null),
   ]);
   const imagesFor = new WeakMap<Ctx, Map<string, Img>>();
-  // Match the item preview mask used by the app.
-  const squircle = new Path2D("M50 0C91 0 100 9 100 50S91 100 50 100 0 91 0 50 9 0 50 0Z");
+  // Match the round item preview used by the app.
+  const roundMask = new Path2D();
+  roundMask.arc(50, 50, 50, 0, Math.PI * 2);
   const people = r.people;
   const pages: { ops: ((ctx: Ctx) => void)[]; sources: Set<string>; label?: string }[] = [];
   let pageLabel: string | undefined;
@@ -249,7 +243,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     ctx.save();
     ctx.translate(x, top);
     ctx.scale(size / 100, size / 100);
-    ctx.clip(squircle);
+    ctx.clip(roundMask);
     const photo = item.image ? imagesFor.get(ctx)?.get(item.image) : null;
     if (photo) {
       drawCover(ctx, photo, 0, 0, 100, 100);

@@ -217,7 +217,7 @@
 .checklistPhoto img {
   width: 100%;
   height: 100%;
-  mask: var(--item-squircle) center / 100% 100% no-repeat;
+  mask: var(--item-circle) center / 100% 100% no-repeat;
   object-fit: cover;
 }
 

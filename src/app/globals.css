@@ -1810,7 +1810,7 @@ button.list-row:not(.sell-option):active {
   outline: none;
 }
 :root {
-  --item-squircle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M50 0C91 0 100 9 100 50S91 100 50 100 0 91 0 50 9 0 50 0Z'/%3E%3C/svg%3E");
+  --item-circle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Ccircle cx='50' cy='50' r='50'/%3E%3C/svg%3E");
 }
 .item-preview,
 .photo-slot.has,
@@ -1819,7 +1819,7 @@ button.list-row:not(.sell-option):active {
 .proof-thumb,
 .receipt-logo,
 .mark {
-  mask: var(--item-squircle) center / 100% 100% no-repeat;
+  mask: var(--item-circle) center / 100% 100% no-repeat;
 }
 .account-bar[data-sell="true"] .mark,
 .sell-page :is(.photo-slot.has, .photo-full, .proof-thumb, .receipt-logo, .mark) {
@@ -1873,9 +1873,9 @@ button.list-row:not(.sell-option):active {
 .item-preview-layer {
   display: flex;
 }
-/* Cut a transparent gap along the left edge of the next squircle. */
+/* Cut a transparent gap along the left edge of the next circle. */
 .item-preview-layer:not(:last-child) > .item-preview {
-  mask-image: var(--item-squircle), var(--item-squircle);
+  mask-image: var(--item-circle), var(--item-circle);
   mask-position: center, calc(var(--preview-size) - var(--preview-overlap) - 2px) center;
   mask-composite: subtract;
 }
@@ -2637,7 +2637,7 @@ button.list-row:not(.sell-option):active:not(:disabled):not([aria-disabled="true
   flex: none;
 }
 .payment-icon-preset {
-  mask: var(--item-squircle) center / 100% 100% no-repeat;
+  mask: var(--item-circle) center / 100% 100% no-repeat;
 }
 .well:has(> .payment-icon-preset) {
   background: transparent;
