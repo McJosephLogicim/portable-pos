@@ -17,6 +17,8 @@ import { BadgeButton, StreakMark } from "./badge";
 import { bookingProfit, shiftRoleNames } from "@/lib/team";
 import type { Booking } from "@/lib/types";
 import { buzz, EmptyState, Explain, formatMoney, Money, Sheet, useFaces } from "./ui";
+import { BookingSalesSheet, SalesFigure, type LoadBookingRecords } from "./booking-sales";
+import type { SalesFocus } from "./sales";
 import styles from "./leaderboard.module.css";
 import sheetStyles from "./operations.module.css";
 
@@ -60,7 +62,14 @@ function RankPortrait({ rank, board }: { rank: Rank; board: Board }) {
   return <span className={styles.categoryIcon} aria-hidden="true"><Icon strokeWidth={1.6} /></span>;
 }
 
-export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: RegisterState; demo: boolean; onBack: () => void; onProfile?: (memberId: string) => void }) {
+export function LeaderboardPage({ state, demo, onBack, onProfile, onSales, onLoadBookingRecords }: {
+  state: RegisterState;
+  demo: boolean;
+  onBack: () => void;
+  onProfile?: (memberId: string) => void;
+  onSales?: (focus: SalesFocus) => void;
+  onLoadBookingRecords?: LoadBookingRecords;
+}) {
   const [board, setBoard] = useState<Board>("people");
   const [range, setRange] = useState<Period>("month");
   const [share, setShare] = useState<LeaderboardShare | null>(null);
@@ -96,6 +105,7 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
   const myRank = myIndex >= podium.length ? rows[myIndex] : undefined;
   const ranking = owner ? "Ranked by sales" : "Ranked by quotas hit, then shifts worked";
   const format = (amount: number) => formatMoney(amount, business.currency);
+  const sales: SalesProps = { state, demo, load: onLoadBookingRecords, onSales };
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -296,6 +306,7 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
           currency={business.currency}
           timeZone={business.timeZone}
           salesOf={salesOf}
+          sales={sales}
           onClose={() => setSelectedRank(null)}
         />
       ) : (
@@ -310,6 +321,7 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
           salesOf={salesOf}
           onShift={(booking) => { buzz.tap(); setOpenShift(booking); }}
           onProfile={board === "people" && onProfile ? () => onProfile(selectedRank.rank.key) : undefined}
+          sales={sales}
           onClose={() => setSelectedRank(null)}
         />
       ))}
@@ -323,6 +335,7 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
           currency={business.currency}
           timeZone={business.timeZone}
           salesOf={salesOf}
+          sales={sales}
           onClose={() => setOpenShift(null)}
         />
       )}
@@ -341,6 +354,7 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
 }
 
 type SalesOf = (booking: Booking) => number | undefined;
+type SalesProps = { state: RegisterState; demo: boolean; load?: LoadBookingRecords; onSales?: (focus: SalesFocus) => void };
 
 function ProfitHelp() {
   return (
@@ -360,7 +374,7 @@ function FactRow({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** More info for an event, organizer, place or person: totals, who runs it, and its shifts. */
-function RankSheet({ rank, board, rankLine, owner, currency, timeZone, salesOf, onShift, onProfile, onClose }: {
+function RankSheet({ rank, board, rankLine, owner, currency, timeZone, salesOf, sales, onShift, onProfile, onClose }: {
   rank: Rank;
   board: Board;
   rankLine: string;
@@ -368,15 +382,18 @@ function RankSheet({ rank, board, rankLine, owner, currency, timeZone, salesOf, 
   currency: string;
   timeZone: string;
   salesOf: SalesOf;
+  sales: SalesProps;
   onShift: (booking: Booking) => void;
   onProfile?: () => void;
   onClose: () => void;
 }) {
   const f = useShiftFormats(timeZone);
+  const [showSales, setShowSales] = useState(false);
   const profit = rank.profit ?? 0;
   const organizers = [...new Set(rank.bookings.flatMap((b) => b.organizer ? [b.organizer.name] : []))];
   const places = [...new Set(rank.bookings.flatMap((b) => b.place ? [b.place.name] : []))];
   return (
+    <>
     <Sheet
       title={rank.label}
       truncateTitle
@@ -389,7 +406,7 @@ function RankSheet({ rank, board, rankLine, owner, currency, timeZone, salesOf, 
         {owner ? (
           <div className={sheetStyles.moneyHead}>
             <span className="label">Sales</span>
-            <Money value={rank.sales ?? 0} currency={currency} className="tile-num" />
+            <SalesFigure value={rank.sales ?? 0} currency={currency} onOpen={() => setShowSales(true)} />
           </div>
         ) : (
           <div className={sheetStyles.moneyHead}>
@@ -432,11 +449,25 @@ function RankSheet({ rank, board, rankLine, owner, currency, timeZone, salesOf, 
         </div>
       </div>
     </Sheet>
+      {showSales && (
+        <BookingSalesSheet
+          state={sales.state}
+          bookings={rank.bookings.map((b) => ({ ...b, sales: salesOf(b) }))}
+          summaryTitle={rank.label}
+          amount={rank.sales ?? 0}
+          currency={currency}
+          demo={sales.demo}
+          load={sales.load}
+          onSales={sales.onSales}
+          onClose={() => setShowSales(false)}
+        />
+      )}
+    </>
   );
 }
 
 /** More info for one shift: when and where, who ran it, the money and the people. */
-function ShiftInfoSheet({ booking: b, heading, rankLine, owner, currency, timeZone, salesOf, onClose }: {
+function ShiftInfoSheet({ booking: b, heading, rankLine, owner, currency, timeZone, salesOf, sales, onClose }: {
   booking: Booking;
   heading: string;
   rankLine?: string;
@@ -444,12 +475,15 @@ function ShiftInfoSheet({ booking: b, heading, rankLine, owner, currency, timeZo
   currency: string;
   timeZone: string;
   salesOf: SalesOf;
+  sales: SalesProps;
   onClose: () => void;
 }) {
   const f = useShiftFormats(timeZone);
+  const [showSales, setShowSales] = useState(false);
   const p = owner ? bookingProfit({ ...b, sales: salesOf(b) ?? 0 }) : null;
   const hit = p ? p.hit : Boolean(b.hit);
   return (
+    <>
     <Sheet title={heading} truncateTitle onClose={onClose}>
       <div className="stack gap-4">
         <p className="strong">{f.long.format(new Date(b.startsAt))}</p>
@@ -470,7 +504,7 @@ function ShiftInfoSheet({ booking: b, heading, rankLine, owner, currency, timeZo
         <section className={`card ${sheetStyles.shiftMoney}`} aria-label="Money">
           <div className={sheetStyles.moneyHead}>
             <span className="label">Sales</span>
-            <Money value={p.sales} currency={currency} className="tile-num" />
+            <SalesFigure value={p.sales} currency={currency} onOpen={() => setShowSales(true)} />
           </div>
           <div className={`card-list ${sheetStyles.moneyRows} ${styles.flushRows}`}>
             <div className="list-row">
@@ -510,5 +544,19 @@ function ShiftInfoSheet({ booking: b, heading, rankLine, owner, currency, timeZo
         </div>
       </div>
     </Sheet>
+      {p && showSales && (
+        <BookingSalesSheet
+          state={sales.state}
+          bookings={[{ ...b, sales: p.sales }]}
+          summaryTitle={heading}
+          amount={p.sales}
+          currency={currency}
+          demo={sales.demo}
+          load={sales.load}
+          onSales={sales.onSales}
+          onClose={() => setShowSales(false)}
+        />
+      )}
+    </>
   );
 }

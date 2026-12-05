@@ -35,6 +35,7 @@ import { MultiSelect } from "./multi-select";
 import { blobToDataUrl, compressEvidencePhoto } from "@/lib/photo";
 import { currencyDigits, isSimpleMode } from "@/lib/settings";
 import { ReceiptSheet, receiptNumber } from "./receipt";
+import { SalesSheet } from "./insights";
 import { Popo } from "./popo";
 import { ConfirmSaleSlider, saleSlideSound } from "./confirm-sale-slider";
 import { collapseOnExit, fadeOnExit } from "@/lib/exit";
@@ -1148,6 +1149,7 @@ export function SellScreen({
   const [marking, setMarking] = useState(false);
   const [picked, setPicked] = useState<Product | null>(null);
   const [charging, setCharging] = useState(false);
+  const [showSales, setShowSales] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   /** The sale just went through: keep the sheet up for its change and receipt though the cart is empty. */
   const [paid, setPaid] = useState(false);
@@ -1286,14 +1288,18 @@ export function SellScreen({
             {preview ? (
               <p className="label">Try taking an order. Test sales aren’t saved.</p>
             ) : (
-              <span className="label row gap-6">
+              <button type="button" className={`label row gap-6 ${styles.salesCount}`} aria-haspopup="dialog" onClick={() => {
+                buzz.tap();
+                setShowSales(true);
+              }}>
                 {!online ? <CloudOff size={13} strokeWidth={2} className="sync-mark" aria-hidden="true" />
                   : status !== "Online" && <span className="dot" />}
                 <span className="ellipsis">
                   {shiftSales.length === 1 ? "1 sale" : shiftSales.length + " sales"}
                   {status !== "Online" ? " · " + status : ""}
                 </span>
-              </span>
+                <ChevronRight size={13} className="chev" aria-hidden />
+              </button>
             )}
           </div>
           {menu.length > 8 && (
@@ -1484,6 +1490,17 @@ export function SellScreen({
           <Money value={total} currency={currency} />
           <span style={{ width: 8 }} />
         </button>
+      )}
+      {showSales && (
+        <SalesSheet
+          state={state}
+          title="Sales"
+          amount={shiftSales.reduce((sum, sale) => sum + sale.total, 0)}
+          summary={`${shiftSales.length} ${shiftSales.length === 1 ? "sale" : "sales"} at this till`}
+          sales={[...shiftSales].sort((a, b) => b.createdAt.localeCompare(a.createdAt))}
+          currency={currency}
+          onClose={() => setShowSales(false)}
+        />
       )}
       {picked &&
         (marking ? (
