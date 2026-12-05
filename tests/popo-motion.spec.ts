@@ -27,7 +27,7 @@ test("Popo plays the Masko frames when visible and uses a still pose for reduced
 
   await page.getByRole("button", { name: "Try the demo" }).click();
   await page.getByRole("button", { name: "Till", exact: true }).click();
-  const drawer = page.locator(".hero").filter({ hasText: "Expected in the drawer" });
+  const drawer = page.locator(".hero").filter({ hasText: "Total sales" });
   const drawerPopo = drawer.locator(peek);
   await expect(drawer).toHaveCSS("overflow", "hidden");
   await expect(drawerPopo).toHaveAttribute("data-animating", "");
@@ -98,7 +98,7 @@ test("Till leaves the mascot hidden while its clip is loading or unavailable", a
     const request = page.waitForRequest("**/mascots/popo/curious-peek.*");
     await page.getByRole("button", { name: "Till", exact: true }).click();
     await request;
-    const drawerPopo = page.locator(".hero").filter({ hasText: "Expected in the drawer" }).locator(peek);
+    const drawerPopo = page.locator(".hero").filter({ hasText: "Total sales" }).locator(peek);
     const poster = drawerPopo.locator('img[src$="/poster.png"]');
     await expect(poster).toBeHidden();
     const failed = page.waitForEvent("requestfailed", (request) => request.url().includes("/curious-peek."));

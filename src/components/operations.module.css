@@ -407,3 +407,23 @@
 .listHead :global(.select-toggle) {
   margin-right: -6px;
 }
+
+.tillDrawer h1 {
+  font-weight: inherit;
+}
+
+.cashOnHand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+}
+
+.cashOnHand > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+.cashOnHand :global(.tile-num) {
+  font-variant-numeric: tabular-nums;
+}
