@@ -4019,12 +4019,26 @@ html {
   min-height: 36px;
   padding-left: 6px;
 }
+.select-bar-top > .strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .select-bar-top .btn {
+  flex: none;
   margin-right: -4px;
   color: var(--ink);
 }
+.select-bar > * {
+  min-width: 0;
+}
 .select-bar .grid-2 {
   gap: 8px;
+}
+.select-bar .grid-2 > .btn {
+  min-width: 0;
+  padding: 0 14px;
 }
 .btn.secondary.danger-text {
   color: var(--danger);

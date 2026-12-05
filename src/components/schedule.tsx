@@ -2027,12 +2027,18 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
               <button
                 type="button"
                 className={"btn ghost small " + styles.selectSuggest}
+                aria-label={"Add " + plural(sameEvent.length, "more " + event.name + " shift")}
                 onClick={() => {
                   buzz.tap();
                   select.set([...select.picked, ...sameEvent.map((b) => b.id)]);
                 }}
               >
-                <Plus size={15} /> Add {plural(sameEvent.length, "more " + event.name + " shift")}
+                <Plus size={15} />
+                <span className={styles.selectSuggestText}>
+                  <span>Add {sameEvent.length} more</span>
+                  <span className="ellipsis">{event.name}</span>
+                  <span>{sameEvent.length === 1 ? "shift" : "shifts"}</span>
+                </span>
               </button>
             )}
             onEdit={() => setBulkEdit(true)}
