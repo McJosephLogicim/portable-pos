@@ -14,7 +14,7 @@ import { BulkNamesSheet } from "./bulk-add";
 import { matches, RecordNoMatch, RecordSearch, RecordSheet, useRecordSave } from "./records";
 import { CopyButton } from "./share";
 import { Popo } from "./popo";
-import { ConfirmSheet, EmptyState, errorText, Explain, formatMoney, GlossyObject, MoneyField, PhotoPicker, Sheet, useFaces, usePin } from "./ui";
+import { ConfirmSheet, EmptyState, errorText, Explain, formatMoney, GlossyObject, MoneyField, PhotoPicker, Sheet, useFaces, usePin, useProfileLink } from "./ui";
 import { blocked } from "@/lib/reject";
 import styles from "./operations.module.css";
 
@@ -36,6 +36,7 @@ export function Avatar({
   small = false,
   dim = false,
   large = false,
+  link = true,
 }: {
   name: string;
   /** The member id, to find their profile photo. */
@@ -43,15 +44,41 @@ export function Avatar({
   small?: boolean;
   dim?: boolean;
   large?: boolean;
+  /** Tapping the photo opens their profile. Off where the photo is part of a choice. */
+  link?: boolean;
 }) {
   const faces = useFaces();
+  const openProfile = useProfileLink();
   const photo = (id && faces.byId[id]) || faces.byName[name];
+  const opens = link && !dim && id && openProfile ? () => openProfile(id) : undefined;
   return (
     <span
       className={"avatar" + (small ? " small" : "") + (large ? " large" : "") + (dim ? " dim" : "") + (photo ? " has-photo" : "")}
       aria-hidden="true"
+      data-link={opens ? "" : undefined}
+      onClick={opens && ((event) => {
+        event.stopPropagation();
+        opens();
+      })}
     >
       {photo ? <img src={photo} alt="" /> : initials(name)}
+    </span>
+  );
+}
+
+/** A person's name. Tapping it opens their profile, like their photo. */
+export function PersonName({ id, name, dim = false, children }: { id?: string; name: string; dim?: boolean; children?: React.ReactNode }) {
+  const openProfile = useProfileLink();
+  const opens = !dim && id && openProfile ? () => openProfile(id) : undefined;
+  return (
+    <span
+      data-link={opens ? "" : undefined}
+      onClick={opens && ((event) => {
+        event.stopPropagation();
+        opens();
+      })}
+    >
+      {children ?? name}
     </span>
   );
 }
@@ -117,7 +144,6 @@ function MemberSheet({
   onClose: () => void;
 }) {
   const [name, setName] = useState(member?.name ?? "");
-  const [photo, setPhoto] = useState(member?.photo);
   const [email, setEmail] = useState(member?.email ?? "");
   const [rate, setRate] = useState(member && member.rate ? amountText(member.rate, currency) : "");
   const [owner, setOwner] = useState(member?.owner ?? false);
@@ -163,7 +189,6 @@ function MemberSheet({
                   email: email.trim(),
                   rate: rate.trim() ? parseMoney(rate, currency) : 0,
                   ...(canChangeAccess && owner !== member?.owner ? { owner } : {}),
-                  ...(member && photo !== member.photo ? { photo: photo ?? null } : {}),
                 }),
               )
             }
@@ -188,11 +213,6 @@ function MemberSheet({
         </>
       }
     >
-      {member && (
-        <div className="card card-pad">
-          <PhotoPicker face value={photo} onChange={setPhoto} label="profile photo" />
-        </div>
-      )}
       {member && onProfile && (
         <div className="card card-list">
           <Row icon={<Medal size={18} strokeWidth={1.8} />} title="Profile" description="Staff details, streak and badges" onClick={onProfile} />
@@ -308,7 +328,8 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
   const canLeave = !props.demo && me && (!me.owner || team.some((m) => m.id === me.memberId && !m.primaryOwner));
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [editing, setEditing] = useState<Member | "new" | null>(props.startAdding ? "new" : null);
-  const canChangeName = !editing || editing === "new" || !editing.primaryOwner || editing.id === me?.memberId;
+  // A joined person's name is theirs to change, from their own profile.
+  const canChangeName = !editing || editing === "new" || !editing.joined;
   // After an invite, open the new person so their link is ready to share.
   const invited = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -391,7 +412,7 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
                   <Avatar id={m.id} name={m.name} dim={!m.joined} />
                   <span className="grow stack">
                     <span className="ellipsis">
-                      {m.name}
+                      <PersonName id={m.id} name={m.name} dim={!m.joined} />
                     </span>
                     <span className="label ellipsis">
                       {m.joined
@@ -424,11 +445,6 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
                   : act(
                       { action: "member", memberId: editing.id, ...(canChangeName ? { name: input.name } : {}), rate: input.rate, owner: input.owner },
                       "Saved " + input.name,
-                    ).then(
-                      async (done) =>
-                        done &&
-                        (input.photo === undefined ||
-                          (await act({ action: "profile", memberId: editing.id, photo: input.photo }, "Saved " + input.name))),
                     )
               }
               onResend={
@@ -455,7 +471,7 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
           {roster.map((person) => (
             <div role="listitem" key={person.id}>
               <button type="button" className="list-row" disabled={!props.onProfile} onClick={() => props.onProfile?.(person.id)}>
-                <Avatar id={person.id} name={person.name} />
+                <Avatar id={person.id} name={person.name} link={false} />
                 <span className="grow stack">
                   <span className="ellipsis">
                     {person.name}{person.id === me.memberId && <span className="label"> (you)</span>}

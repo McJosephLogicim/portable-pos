@@ -445,7 +445,7 @@ test(
     assert.ok(await readProof(ownerUser, proofId));
     assert.equal(await readProof({ id: randomUUID() }, proofId), null);
 
-    // Profile photos: anyone sets their own, only the owner sets someone else's.
+    // Profile photos: everyone sets only their own; not even the owner sets someone else's.
     const face = await saveImage(beaUser, "image/jpeg", photo, false, true);
     assert.match(face, /^\/api\/images\//);
     snap = await bea({ action: "profile", photo: face });
@@ -454,8 +454,8 @@ test(
     assert.equal(snap.me!.name, "Bea Santos");
     assert.equal(snap.me!.photo, face);
     await assert.rejects(bea({ action: "profile", memberId: ownerMe.memberId, photo: face }), { status: 403 });
-    snap = await o({ action: "profile", memberId: asBea.me!.memberId, photo: null, pin });
-    assert.equal(snap.team!.find((m) => m.id === asBea.me!.memberId)!.photo, undefined);
+    await assert.rejects(o({ action: "profile", memberId: asBea.me!.memberId, photo: null, pin }), { status: 403 });
+    assert.equal((await o({ action: "bootstrap" })).team!.find((m) => m.id === asBea.me!.memberId)!.photo, face);
     snap = await o({ action: "profile", photo: url });
     assert.equal(snap.faces![ownerMe.memberId], url);
 

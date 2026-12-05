@@ -52,7 +52,7 @@ function leaderboardPeriod(range: Period, zone: string, now: number) {
 }
 
 function RankPortrait({ rank, board }: { rank: Rank; board: Board }) {
-  if (board === "people") return <Avatar name={rank.label} id={rank.key} />;
+  if (board === "people") return <Avatar name={rank.label} id={rank.key} link={false} />;
   const Icon = icons[board];
   return <span className={styles.categoryIcon} aria-hidden="true"><Icon strokeWidth={1.6} /></span>;
 }
@@ -265,7 +265,7 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
 
         {myRank && (
           <button type="button" className={styles.jump} aria-label={`Jump to your rank, number ${myIndex + 1}`} onClick={jumpToMyRank}>
-            <Avatar name={myRank.label} id={myRank.key} small />
+            <Avatar name={myRank.label} id={myRank.key} small link={false} />
             You · #{myIndex + 1}
             <ChevronDown size={22} aria-hidden="true" />
           </button>

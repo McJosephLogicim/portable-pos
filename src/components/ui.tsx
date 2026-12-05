@@ -220,6 +220,12 @@ export const FacesProvider = FacesContext.Provider;
 export function useFaces() {
   return useContext(FacesContext);
 }
+/** Opens someone's profile. A person's photo or name opens it wherever it shows. */
+const ProfileLinkContext = createContext<((memberId: string) => void) | undefined>(undefined);
+export const ProfileLinkProvider = ProfileLinkContext.Provider;
+export function useProfileLink() {
+  return useContext(ProfileLinkContext);
+}
 export function facesOf(state: {
   faces?: Record<string, string>;
   me?: { memberId: string; name: string; photo?: string } | null;

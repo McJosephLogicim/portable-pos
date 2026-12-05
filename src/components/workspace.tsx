@@ -17,7 +17,7 @@ import { BusinessMark, BusinessSwitcher, initialsOf } from "./businesses";
 import { LoadingScreen } from "./loading-screen";
 import { Onboarding } from "./onboarding";
 import { OfflineBanner, SyncBanner, ReviewCommand } from "./register-banners";
-import { buzz, CelebrateProvider, ConfirmSheet, FacesProvider, facesOf, Notice, PhotoProvider, PinProvider, ProofProvider, Toast } from "./ui";
+import { buzz, CelebrateProvider, ConfirmSheet, FacesProvider, facesOf, Notice, PhotoProvider, PinProvider, ProfileLinkProvider, ProofProvider, Toast } from "./ui";
 import { installRejects, onReject } from "@/lib/reject";
 import { blobToDataUrl, compressPhoto, dataUrlToBlob } from "@/lib/photo";
 import { accountSession, accountsEnabled, api, authClient, authForUser, checkSavedLogin, forgetAccount, loadBookingRecords, parseKey, proofBlob, registerKey, rememberAccount, RequestFailure, savedAccounts, uploadImage, type SavedAccount } from "@/lib/client";
@@ -1267,6 +1267,7 @@ export function Workspace() {
     <CelebrateProvider>
     <PhotoProvider value={upload}>
       <FacesProvider value={faces}>
+    <ProfileLinkProvider value={state?.me ? (memberId) => navigation.open({ tab: "profile", memberId }, { from: navigation.current.id }) : undefined}>
     <ProofProvider value={loadProof}>
     <PinProvider key={key} hint={demo ? "The demo PIN is 1234." : undefined}>
       {business && !showOnboarding && (
@@ -1466,6 +1467,7 @@ export function Workspace() {
       )}
     </PinProvider>
     </ProofProvider>
+    </ProfileLinkProvider>
       </FacesProvider>
     </PhotoProvider>
     </CelebrateProvider>
