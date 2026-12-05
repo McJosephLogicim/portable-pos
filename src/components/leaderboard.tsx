@@ -12,6 +12,9 @@ import type { RegisterState } from "@/lib/types";
 import { ImageShareSheet } from "./share";
 import { useBookingExpenses, useBookingSales } from "./shift-list";
 import { Avatar } from "./team";
+import { profileOf, topBadges, type AchievementId } from "@/lib/achievements";
+import { BadgeButton, StreakMark } from "./badge";
+import { bookingProfit } from "@/lib/team";
 import { buzz, EmptyState, formatMoney, Sheet, useFaces } from "./ui";
 import styles from "./leaderboard.module.css";
 
@@ -73,6 +76,18 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
   const bookings = (state.bookings ?? []).map((booking) => ({ ...booking, expenses: expensesOf(booking) }));
   const rows = leaderboard(bookings, board, state.me, salesOf, since, now);
   const podium = rows.slice(0, 3);
+  // Streaks and badges count every finished shift, whatever period the board is showing.
+  const standing = useMemo(() => {
+    const none = new Map<string, { streak: number; badges: { id: AchievementId; level: number }[] }>();
+    if (board !== "people") return none;
+    const hitOf = (b: import("@/lib/types").Booking) => (owner ? bookingProfit({ ...b, sales: salesOf(b) ?? 0 }).hit : Boolean(b.hit));
+    return new Map(rows.map((rank) => {
+      const profile = profileOf(rank.key, bookings, hitOf, business.timeZone, now);
+      return [rank.key, { streak: profile.weekStreak, badges: topBadges(profile).slice(0, 3) }];
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board, range, state.bookings, state.sales, owner]);
+  const standingOf = (rank: Rank) => standing.get(rank.key);
   const myIndex = rows.findIndex((rank) => rank.me);
   const myRank = myIndex >= podium.length ? rows[myIndex] : undefined;
   const ranking = owner ? "Ranked by sales" : "Ranked by quotas hit, then shifts worked";
@@ -106,6 +121,18 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
 
   function score(rank: Rank) {
     return owner ? format(rank.sales ?? 0) : `${rank.hits} ${rank.hits === 1 ? "quota" : "quotas"} hit`;
+  }
+
+  /** Streak and badges as icons; tap a badge for its name. */
+  function marks(rank: Rank) {
+    const found = standingOf(rank);
+    if (!found || (found.streak < 2 && !found.badges.length)) return null;
+    return (
+      <span className={styles.marks}>
+        {found.streak >= 2 && <StreakMark weeks={found.streak} tone="dark" />}
+        {found.badges.map((b) => <BadgeButton key={b.id} id={b.id} level={b.level} size="tiny" tone="dark" />)}
+      </span>
+    );
   }
 
   function shifts(rank: Rank) {
@@ -186,6 +213,7 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
                     <p className={styles.name} title={rank.label}>{rank.label}{rank.me && <span className={styles.you}> · you</span>}</p>
                     <p className={styles.score}>{score(rank)}</p>
                     <p className={styles.shifts}>{shifts(rank)}</p>
+                    {marks(rank) && <div className={styles.badgeLine}>{marks(rank)}</div>}
                   </div>
                   {(owner || (board === "people" && onProfile)) && (
                     <button
@@ -226,7 +254,10 @@ export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: Reg
                 <div className={styles.rowPortrait}><RankPortrait rank={rank} board={board} /></div>
                 <p className={styles.rowName}>{rank.label}{rank.me && <span className={styles.you}> · you</span>}</p>
                 <span className={styles.rowScore}>{score(rank)}</span>
-                <p className={styles.rowDetails}>{details(rank).join(" · ")}</p>
+                <div className={styles.rowDetails}>
+                  <p>{details(rank).join(" · ")}</p>
+                  {marks(rank)}
+                </div>
               </li>
             ))}
           </ol>

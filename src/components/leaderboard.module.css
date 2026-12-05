@@ -547,3 +547,24 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
     outline: 1px solid CanvasText;
   }
 }
+
+.badgeLine {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+.marks {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rowDetails p {
+  margin: 0;
+}
+.rowDetails .marks {
+  margin-top: 4px;
+}
