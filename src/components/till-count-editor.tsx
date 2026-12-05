@@ -10,11 +10,12 @@ import { CashCounter, type CashValue } from "./cash-count";
 import { useRecordSave } from "./records";
 import { countOf, StockQuantityInput } from "./stock-count";
 import { StockActivityList } from "./stock-activity";
+import { productsUsingStock } from "@/lib/stock-activity";
 import { expenseTeammates } from "./expenses";
 import { initialMoneySource, MoneySourcePicker, selectedMoneySource } from "./money-source";
 import { formatMoney, MoneyField, Sheet } from "./ui";
 
-export function TillCountEditor({ kind, stockId, shift, state, currency, onSave, onClose }: {
+export function TillCountEditor({ kind, stockId, shift, state, currency, onSave, onClose, onSales }: {
   kind: TillCount["kind"];
   stockId?: string;
   shift: Shift;
@@ -22,6 +23,8 @@ export function TillCountEditor({ kind, stockId, shift, state, currency, onSave,
   currency: string;
   onSave: (change: TillCount, requestId: string) => Promise<void>;
   onClose: () => void;
+  /** Open Sales filtered to these menu items on this till. */
+  onSales?: (productIds: string[]) => void;
 }) {
   // Keep the values seen at entry so a refresh cannot silently overwrite a newer count.
   const [initial] = useState(() => ({
@@ -114,7 +117,11 @@ export function TillCountEditor({ kind, stockId, shift, state, currency, onSave,
         <div className="stack gap-10">
           <p className="group-title">This shift</p>
           <StockActivityList entries={initial.entries[itemId]} unit={item.unit} shift={initial.shift}
-            business={state.business} bookings={state.bookings} />
+            business={state.business} bookings={state.bookings}
+            onSales={onSales && (() => {
+              const ids = productsUsingStock(initial.shift, state.sales, itemId);
+              if (ids.length) onSales(ids);
+            })} />
         </div>
       )}
     </Sheet>

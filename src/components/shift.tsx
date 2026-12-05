@@ -2,7 +2,7 @@
 
 import { useState, type ComponentProps } from "react";
 import { CalendarDays, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, FileText, Wallet } from "lucide-react";
-import type { Booking, ClosingNeed, ExpenseInput, RegisterState, Shift } from "@/lib/types";
+import type { Booking, ClosingNeed, ClosingNeedInput, ExpenseInput, RegisterState, Shift } from "@/lib/types";
 import { lastClosedShift, openingStockModel, rentExpenseProblem, shiftTotals, stockLeft, stockReplay } from "@/lib/domain";
 import type { Closing, Opening } from "@/lib/demo";
 import { shiftStock, unitText } from "@/lib/stock";
@@ -424,7 +424,7 @@ export function CloseSheet({
   const [counting, setCounting] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [closingPhotos, setClosingPhotos] = useState<string[]>([]);
-  const [needed, setNeeded] = useState<string[]>([]);
+  const [needed, setNeeded] = useState<ClosingNeedInput[]>([]);
   const [photosBusy, setPhotosBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -436,7 +436,7 @@ export function CloseSheet({
   const closingStock = countedOnly(tracked.filter((i) => counting || limits.has(i.id)), counts);
   const uncounted = tracked.filter((i) => limits.has(i.id) && countOf(counts[i.id]) === undefined).length;
   const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? [], state.bookings?.find((b) => b.id === shift.bookingId));
-  const closingNeeds = needed.map((stockId) => ({ stockId }));
+  const closingNeeds = needed;
   let needsProblem = "";
   let neededItems: ClosingNeed[] = [];
   try {
@@ -731,6 +731,7 @@ export function ShiftScreen({
             <TillCountEditor
               key={shift.id + editingCount.kind} kind={editingCount.kind} stockId={editingCount.stockId} shift={shift} state={state} currency={currency}
               onClose={() => setEditingCount(null)}
+              onSales={(productIds) => onSales({ filter: { shift: [shiftKey(shift)], item: productIds } })}
               onSave={async (change, requestId) => {
                 await schedule.onAction({ action: "adjustTill", shiftId: shift.id, change, requestId });
                 schedule.onSaved(change.kind === "float" ? "Cash float updated" : "Stock updated");

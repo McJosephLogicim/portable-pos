@@ -2,7 +2,7 @@
 
 import { blocked, type Reason } from "@/lib/reject";
 import { useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import { ItemPreview } from "./item-preview";
 import { fold, RecordSearch, SEARCH_FROM } from "./records";
 import { buzz, Sheet } from "./ui";
@@ -165,8 +165,13 @@ export function MultiSelect<Id extends string>({
 }
 
 export function MultiSelectSheet<Id extends string>({
-  label, searchNoun, items, picked, onChange, showThumbnails, disabled, onClose,
-}: MultiSelectProps<Id> & { searchNoun: string; onClose: () => void }) {
+  label, searchNoun, items, picked, onChange, showThumbnails, disabled, onClose, create,
+}: MultiSelectProps<Id> & {
+  searchNoun: string;
+  onClose: () => void;
+  /** Offer the search text as a new entry when nothing has that name. Gets the text and the picks so far. */
+  create?: { detail: string; onCreate: (name: string, picked: Id[]) => void };
+}) {
   const [draft, setDraft] = useState(picked);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -181,6 +186,8 @@ export function MultiSelectSheet<Id extends string>({
   const lastPage = Math.max(0, Math.ceil(matches.length / RESULTS_PER_PAGE) - 1);
   const resultPage = Math.min(page, lastPage);
   const results = matches.slice(resultPage * RESULTS_PER_PAGE, (resultPage + 1) * RESULTS_PER_PAGE);
+  const typed = query.trim();
+  const canCreate = create && typed && !items.some((item) => fold(item.name) === fold(typed));
 
   function goToPage(next: number) {
     setPage(next);
@@ -226,6 +233,17 @@ export function MultiSelectSheet<Id extends string>({
           {lastPage > 0 && <PageButtons label="results" page={resultPage} last={lastPage} onPage={goToPage} />}
         </div>
       </div>
+      {canCreate && (
+        <div className="card card-list">
+          <button type="button" className="list-row" disabled={disabled} aria-haspopup="dialog" onClick={() => create.onCreate(typed, draft)}>
+            <span className="picker-check" aria-hidden="true"><Plus size={14} strokeWidth={2.5} /></span>
+            <span className="stack grow">
+              <span>Add “{typed}”</span>
+              <span className="label">{create.detail}</span>
+            </span>
+          </button>
+        </div>
+      )}
       {results.length > 0 && (
         <div className="card card-list picker-list" role="group" aria-label={label}>
           {results.map(({ item }) => (

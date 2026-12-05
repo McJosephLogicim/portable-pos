@@ -5,6 +5,12 @@ import type { ClosingNeed, ClosingNeedInput, Product, Sale, Shift, StockItem } f
 
 export const MAX_CLOSING_NEEDS = 500;
 export const LOW_STOCK_RATIO = 0.2;
+/** Ids of equipment typed in at closing, which isn't on the stock list. */
+export const NEW_NEED_PREFIX = "new-";
+
+export function newNeedId(name: string) {
+  return NEW_NEED_PREFIX + name.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 100);
+}
 
 /** Include the till's equipment and counted menu items, plus the existing stock/prep catalog. */
 export function closingNeedItems(shift: Shift, catalog: StockItem[] = [], menu: Product[] = []) {
@@ -24,7 +30,13 @@ export function checkClosingNeeds(shift: Shift, catalog: StockItem[] | undefined
   if (input.length > MAX_CLOSING_NEEDS) throw Error(`Add up to ${MAX_CLOSING_NEEDS} needed items.`);
   const items = new Map(closingNeedItems(shift, catalog, menu).map((item) => [item.id, item]));
   const seen = new Set<string>();
-  return input.map(({ stockId, amount }) => {
+  return input.map(({ stockId, amount, name, unit }) => {
+    const typed = name?.trim();
+    if (!items.has(stockId) && typed && stockId.startsWith(NEW_NEED_PREFIX)) {
+      if (seen.has(stockId)) throw Error(`${typed} is already on the needed list.`);
+      seen.add(stockId);
+      return { stockId, amount: 1, name: typed, unit: unit?.trim() || "piece", group: "Equipment", source: "manual" as const, status: "needed" as const };
+    }
     const item = items.get(stockId);
     if (!item) throw Error("A needed item is no longer available. Remove it and choose another.");
     if (seen.has(stockId)) throw Error(`${item.name} is already on the needed list.`);
