@@ -50,8 +50,7 @@ import { LoginExpired, loginDeadline } from "@/lib/login-session";
 import { commandBase, commandBookingIds, digest, exitsRegister } from "@/lib/offline-command";
 import { documentCommandPhotos, privateCommandPhotos } from "@/lib/booth-photos";
 import { isOnShift } from "@/lib/team";
-import { staffDetailsDone } from "@/lib/staff-details";
-import { StaffDetailsPrompt } from "./staff-details";
+import { JoinSteps } from "./staff-details";
 import type { MenuCategoryChange } from "@/lib/menu-categories";
 import type { BookingRecordKind, BookingRecords, CartLine, ExpenseInput, RegisterResponse, RegisterState, Tender } from "@/lib/types";
 
@@ -919,9 +918,9 @@ export function Workspace() {
     deferredOnboarding !== userId && !(current.tab === "schedule" && current.shared) &&
     !bootError && current.tab !== "add-business");
   const myPlace = state?.me && [...(state.team ?? []), ...(state.teamRoster ?? [])].find((m) => m.id === state.me!.memberId);
-  // Someone who joined a team fills in their staff details. The business's creator doesn't need to.
-  const askStaffDetails = Boolean(userId && state?.business && myPlace && !myPlace.primaryOwner &&
-    !staffDetailsDone(state.me!.details) && !showOnboarding && !bootError && !(current.tab === "schedule" && current.shared));
+  // Someone who joined a team fills in their staff details, then adds a photo; JoinSteps skips what's done.
+  // The business's creator doesn't need to.
+  const askJoinSteps = Boolean(userId && state?.business && myPlace && !myPlace.primaryOwner && !showOnboarding && !bootError && !(current.tab === "schedule" && current.shared));
   const faces = state ? facesOf(state) : { byId: {}, byName: {} };
   const business = state?.business;
   const queued = state?.pending ?? [];
@@ -1442,14 +1441,15 @@ export function Workspace() {
         </Activity>
       )}
       {accountSheets}
-      {askStaffDetails && userId && state?.me && business && (
-        <StaffDetailsPrompt
+      {askJoinSteps && userId && state?.me && business && (
+        <JoinSteps
           key={userId + ":" + business.id}
           userId={userId}
           businessId={business.id}
           timeZone={business.timeZone}
           name={state.me.name}
           details={state.me.details}
+          photo={state.me.photo}
           onSave={(input) => owner({ action: "profile", ...input })}
           onSaved={setToast}
         />
