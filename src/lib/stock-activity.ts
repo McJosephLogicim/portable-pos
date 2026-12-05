@@ -1,7 +1,7 @@
 import type { StockEntry, StockSummary } from "./domain";
 import { shiftName } from "./shift-name";
 import { round, unitText } from "./stock";
-import type { Booking, Business, Shift } from "./types";
+import type { Booking, Business, Sale, Shift } from "./types";
 
 const num = (n: number) => round(n).toLocaleString("en", { maximumFractionDigits: 3 });
 const signed = (n: number) => (n < 0 ? "−" : "+") + num(Math.abs(n));
@@ -89,4 +89,18 @@ export function stockChangeLines(entries: StockEntry[], unit: string, time: Intl
       : `started at ${unitText(entry.amount, unit)}`;
     return [[time.format(new Date(entry.at)), what, entry.by].filter(Boolean).join(" · ")];
   });
+}
+
+/** Menu items whose sales on this till took from a stock item, so a Sale row can open those receipts. */
+export function productsUsingStock(shift: Shift, sales: Sale[], stockId: string) {
+  const recipe = new Map(shift.menu.map((item) => [item.id, item.uses?.length ? item.uses.map((use) => use.stockId) : item.stock ? [item.id] : []]));
+  const ids = new Set<string>();
+  for (const sale of sales) {
+    if (sale.shiftId !== shift.id || sale.reversedAt) continue;
+    for (const line of sale.lines) {
+      const uses = line.stockUses ? line.stockUses.map((use) => use.stockId) : recipe.get(line.productId) ?? [];
+      if (line.productId === stockId || uses.includes(stockId)) ids.add(line.productId);
+    }
+  }
+  return [...ids];
 }

@@ -208,6 +208,9 @@ export interface ClosingNeedInput {
   stockId: string;
   /** Accepted for quantities saved by earlier app versions. New selections only need an id. */
   amount?: number;
+  /** Equipment typed in at closing that isn't on the stock list yet. */
+  name?: string;
+  unit?: string;
 }
 /** Item details captured at closing so the list survives catalog edits. */
 export interface ClosingNeed extends ClosingNeedInput {
