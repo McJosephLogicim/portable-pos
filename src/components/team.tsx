@@ -474,7 +474,11 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
               name={detailsMember.name}
               details={detailsMember.details}
               canChangeName={!detailsMember.primaryOwner || detailsMember.id === me?.memberId}
-              onClose={() => setDetailsOf(null)}
+              // It's a step off the teammate sheet, so closing it leaves both.
+              onClose={() => {
+                setDetailsOf(null);
+                setEditing(null);
+              }}
               onSave={(input) =>
                 act(
                   { action: "profile", memberId: detailsMember.id, ...input },

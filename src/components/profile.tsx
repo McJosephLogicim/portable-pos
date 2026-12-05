@@ -1,10 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  CalendarCheck, CalendarRange, Compass, Flame, IdCard, Shuffle, Target, Trophy, type LucideIcon,
-} from "lucide-react";
-import { achievements, profileOf, type AchievementId, type Badge, type Progress } from "@/lib/achievements";
+import { CalendarCheck, IdCard } from "lucide-react";
+import { achievements, profileOf, type Badge, type Progress } from "@/lib/achievements";
+import { BadgeButton, BadgeMark } from "./badge";
 import { staffDetailsDone, staffSteps, stepsDone } from "@/lib/staff-details";
 import { bookingProfit, bookingTitle, rolesText } from "@/lib/team";
 import type { Booking, RegisterState } from "@/lib/types";
@@ -16,35 +15,7 @@ import { Avatar } from "./team";
 import { EmptyState, Explain, Notice, usePin } from "./ui";
 import styles from "./profile.module.css";
 
-const icons: Record<AchievementId, LucideIcon> = {
-  shifts: CalendarCheck,
-  quotas: Target,
-  steady: CalendarRange,
-  hotStreak: Flame,
-  explorer: Compass,
-  allRounder: Shuffle,
-  topMonth: Trophy,
-};
-
 const levelWords = ["", "I", "II", "III", "IV", "V"];
-
-/** A badge: black when earned, an outline while locked. The ticks under it show its level. */
-export function BadgeMark({ id, level, size = "large" }: { id: AchievementId; level: number; size?: "large" | "small" }) {
-  const Icon = icons[id];
-  const goals = achievements.find((a) => a.id === id)!.goals.length;
-  return (
-    <span className={styles.badge} data-size={size} data-locked={level ? undefined : ""} aria-hidden="true">
-      <span className={styles.medal}>
-        <Icon size={size === "large" ? 22 : 15} strokeWidth={1.8} />
-      </span>
-      {size === "large" && goals > 1 && (
-        <span className={styles.ticks}>
-          {Array.from({ length: goals }, (_, i) => <span key={i} data-on={i < level ? "" : undefined} />)}
-        </span>
-      )}
-    </span>
-  );
-}
 
 function monthYear(at: string, timeZone: string) {
   return new Intl.DateTimeFormat("en", { timeZone, month: "short", year: "numeric" }).format(new Date(at));
@@ -132,6 +103,7 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
 
   return (
     <SubPage title="Profile" onBack={onBack} backLabel={backLabel}>
+      {staffRow}
       <section className={"card " + styles.hero} aria-label={name}>
         <div className={styles.portrait}><Avatar id={memberId} name={name} large /></div>
         <h2 className={styles.name}>{name}{self && <span className="label"> · you</span>}</h2>
@@ -156,7 +128,6 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
           >
             {self && onShifts && <button type="button" className="btn compact" onClick={onShifts}>See shifts</button>}
           </EmptyState>
-          {staffRow}
         </>
       ) : (
         <>
@@ -187,13 +158,11 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
           <section className="stack gap-18" aria-labelledby="badges-title">
             <h2 id="badges-title" className="group-title">Badges</h2>
             {top.length > 0 ? (
-              <div className={"card " + styles.badges}>
+              <div className={"card " + styles.badges} role="list" aria-label="Earned badges">
                 {top.map((b) => (
-                  <div key={b.id} className={styles.badgeCell}>
-                    <BadgeMark id={b.id} level={b.level} />
-                    <span className={styles.badgeName}>{b.name}</span>
-                    <span className="label">{shortDay(b.earnedAt, zone)}</span>
-                  </div>
+                  <span key={b.id} role="listitem">
+                    <BadgeButton id={b.id} level={b.level} detail={shortDay(b.earnedAt, zone)} />
+                  </span>
                 ))}
               </div>
             ) : null}
@@ -240,7 +209,6 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
               </button>
             )}
           </section>
-          {staffRow}
         </>
       )}
 
