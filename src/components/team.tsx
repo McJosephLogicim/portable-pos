@@ -455,10 +455,8 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
                   : () => act({ action: "invite", name: editing.name, email: editing.email, rate: editing.rate })
               }
               onDetails={editing !== "new" && editing.joined ? () => setDetailsOf(editing.id) : undefined}
-              onProfile={editing !== "new" && editing.joined && props.onProfile ? () => {
-                setEditing(null);
-                props.onProfile!(editing.id);
-              } : undefined}
+              // The teammate sheet stays open underneath, so Back returns to it.
+              onProfile={editing !== "new" && editing.joined && props.onProfile ? () => props.onProfile!(editing.id) : undefined}
               onRemove={
                 editing === "new" || editing.owner
                   ? undefined
@@ -474,11 +472,8 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
               name={detailsMember.name}
               details={detailsMember.details}
               canChangeName={!detailsMember.primaryOwner || detailsMember.id === me?.memberId}
-              // It's a step off the teammate sheet, so closing it leaves both.
-              onClose={() => {
-                setDetailsOf(null);
-                setEditing(null);
-              }}
+              // A step off the teammate sheet: closing it returns there.
+              onClose={() => setDetailsOf(null)}
               onSave={(input) =>
                 act(
                   { action: "profile", memberId: detailsMember.id, ...input },
