@@ -118,11 +118,12 @@ for (const width of [390, 1280]) test(`${width}px: low and out-of-stock items ap
   const report = page.getByRole("dialog", { name: "Report", exact: true });
   const preview = report.locator(".report-preview img");
   await expect(preview).toBeVisible();
-  while (!(await preview.getAttribute("alt"))?.includes("Needed for next shift")) {
+  // The list shares the summary's pages instead of taking one of its own.
+  while (await report.getByRole("button", { name: "Next report page" }).isEnabled()) {
     await report.getByRole("button", { name: "Next report page" }).click();
     await expect(preview).toBeVisible();
   }
-  await expect(report.getByRole("button", { name: "Next report page" })).toBeDisabled();
+  await expect(preview).toHaveAttribute("alt", /Shift report/);
   await page.screenshot({ path: testInfo.outputPath("needed-report-page.png") });
   await saveEveryPage(page);
   await report.getByRole("button", { name: "Close", exact: true }).click();
@@ -143,7 +144,7 @@ test("long needed lists continue across bounded report images without dropping i
   await page.getByRole("button", { name: "Report so far", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Report", exact: true }).locator(".report-preview img")).toBeVisible();
   const total = await saveEveryPage(page);
-  expect(total).toBeGreaterThan(6);
+  expect(total).toBeGreaterThan(3);
   const draws = await page.evaluate(() => (window as unknown as { reportDraws: { text: string; y: number; height: number }[] }).reportDraws);
   for (let i = 1; i <= 77; i++) expect(draws.some((row) => row.text === `Supply ${String(i).padStart(3, "0")} for the next shift`)).toBe(true);
   expect(draws.every((row) => row.y >= 0 && row.y + row.height <= 900)).toBe(true);
@@ -172,7 +173,7 @@ test("physical closing counts refresh automatic menu-stock needs without a reque
   const report = page.getByRole("dialog", { name: "Report", exact: true });
   const preview = report.locator(".report-preview img");
   await expect(preview).toBeVisible();
-  while (!(await preview.getAttribute("alt"))?.includes("Needed for next shift")) {
+  while (await report.getByRole("button", { name: "Next report page" }).isEnabled()) {
     await report.getByRole("button", { name: "Next report page" }).click();
     await expect(preview).toBeVisible();
   }

@@ -101,7 +101,9 @@ function initials(name: string) {
  * real photos of what sold.
  */
 export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages = 0): Promise<ImagePages> {
-  const P = 16;
+  const P = 14;
+  const HEAD = 26; // card title height
+  const GAP = 8; // space between cards
   const L = G + P;
   const R = W - G - P;
   const css = getComputedStyle(document.documentElement);
@@ -163,8 +165,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   // Match the item preview mask used by the app.
   const squircle = new Path2D("M50 0C91 0 100 9 100 50S91 100 50 100 0 91 0 50 9 0 50 0Z");
   const people = r.people;
-  const pages: { ops: ((ctx: Ctx) => void)[]; sources: Set<string>; label?: string }[] = [];
-  let pageLabel: string | undefined;
+  const pages: { ops: ((ctx: Ctx) => void)[]; sources: Set<string> }[] = [];
   let ops: ((ctx: Ctx) => void)[] = [];
   let sources = new Set<string>();
   let y = 28;
@@ -201,18 +202,17 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   };
   function space(height: number) {
     if (y + height <= REPORT_PAGE_HEIGHT - 80) return;
-    pages.push({ ops, sources, label: pageLabel });
-    const continuedLabel = pageLabel ?? "Shift report";
+    pages.push({ ops, sources });
     ops = [(ctx) => {
-      text(ctx, fit(r.name, font(16, 500), CARD), G, 26, font(16, 500), ink);
-      text(ctx, `${continuedLabel} · continued`, G, 51, font(13), ink2);
+      text(ctx, fit(r.name, font(15, 500), CARD), G, 24, font(15, 500), ink);
+      text(ctx, "continued", G, 45, font(13), ink3);
     }];
     sources = new Set();
-    y = 88;
+    y = 74;
   }
   /** Fill the current page before continuing a section, keeping every row at its normal size. */
   function* sections<T>(rows: T[], heightOf: (row: T) => number, trim: number): Generator<[number, T[]]> {
-    const overhead = P * 2 + 32 + 12 - trim;
+    const overhead = P * 2 + HEAD + GAP - trim;
     let start = 0, part = 0;
     while (start < rows.length) {
       space(overhead + heightOf(rows[start]));
@@ -225,9 +225,9 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   }
   /** A white card, with an optional section title and a grey note on the right. */
   const card = (h: number, draw: (ctx: Ctx, top: number) => void, title?: string, note?: string, photos: (string | undefined)[] = []) => {
-    const head = title ? 32 : 0;
+    const head = title ? HEAD : 0;
     const total = P + head + h + P;
-    space(total + 12);
+    space(total + GAP);
     const t = y;
     for (const src of photos) if (src) sources.add(src);
     ops.push((ctx) => {
@@ -239,11 +239,11 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
       rr(ctx, G, t, CARD, total, rLg);
       ctx.fill();
       ctx.restore();
-      if (title) text(ctx, title, L, t + P, font(18, 500), ink);
-      if (title && note) text(ctx, note, R, t + P + 3, font(14), ink3, "right");
+      if (title) text(ctx, title, L, t + P, font(16, 500), ink);
+      if (title && note) text(ctx, fit(note, font(13), CARD / 2), R, t + P + 2, font(13), ink3, "right");
       draw(ctx, t + P + head);
     });
-    y += total + 12;
+    y += total + GAP;
   };
   const itemPreview = (ctx: Ctx, item: { name: string; image?: string }, x: number, top: number, size: number) => {
     ctx.save();
@@ -272,7 +272,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     const t = y;
     const where = [r.date, r.hours].join(" · ");
     ops.push((ctx) => {
-      const size = 44;
+      const size = 40;
       if (logo) cover(ctx, logo, G, t, size, size, rSm);
       else {
         const g = ctx.createLinearGradient(0, t, 0, t + size);
@@ -285,16 +285,16 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
         text(ctx, initials(r.business.name), G + size / 2, t + size / 2 + 0.5, font(16, 500), onAccent, "center");
         ctx.textBaseline = "top";
       }
-      text(ctx, fit(r.name, font(16, 500), W - G * 2 - 60), G + size + 12, t + 3, font(16, 500), ink);
-      text(ctx, fit(where, font(13), W - G * 2 - 60), G + size + 12, t + 25, font(13), ink2);
+      text(ctx, fit(r.name, font(15, 500), W - G * 2 - 56), G + size + 12, t + 2, font(15, 500), ink);
+      text(ctx, fit(where, font(13), W - G * 2 - 56), G + size + 12, t + 22, font(13), ink2);
     });
-    y += 44 + 14;
+    y += 40 + 12;
   }
 
   /* ---------- the sentence ---------- */
   {
     const t = y;
-    const f = font(26, 500);
+    const f = font(24, 500);
     const sales = `${r.sales.count} ${r.sales.count === 1 ? "sale" : "sales"}`;
     const sellingMethods = r.methods.filter((method) => method.count);
     const only = sellingMethods.length === 1 ? ` ${sellingMethods[0].kind === "cash" ? "in cash" : `by ${sellingMethods[0].name}`}` : "";
@@ -308,19 +308,29 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
       lines.forEach((ln, i) =>
         ln.forEach((w) => {
           ctx.fillStyle = w.color;
-          ctx.fillText(w.w, G + w.x, t + i * 30);
+          ctx.fillText(w.w, G + w.x, t + i * 28);
         }),
       );
     });
-    y += lines.length * 30 + 16;
+    y += lines.length * 28 + 12;
   }
 
-  /* ---------- the drawer: the one black card ---------- */
+  /* ---------- the drawer: the one black card, with how it adds up ---------- */
   {
     const t = y;
-    const h = 104;
     const counted = r.cash.counted;
     const diff = r.cash.difference;
+    const steps = [
+      `Float ${fmt(r.cash.float)}`,
+      `cash sales +\u00a0${fmt(r.cash.sales)}`,
+      ...(r.cash.expenses ? [`paid from till −\u00a0${fmt(r.cash.expenses)}`] : []),
+    ].join(" · ");
+    const sum = counted !== undefined ? steps : `${steps} =\u00a0${fmt(r.cash.expected)}`;
+    const coins = countRows(r.cash.count).map((c) => `${fmt(c.value)} × ${c.qty}`).join("   ");
+    const coinLines = coins ? wrap([{ text: coins, color: ink2 }], font(12.5), CARD - P * 2) : [];
+    const sumLines = wrap([{ text: sum, color: ink2 }], font(13), CARD - P * 2);
+    const status = counted !== undefined && diff !== undefined;
+    const h = 66 + (status ? 22 : 0) + sumLines.length * 18 + coinLines.length * 17 + 10;
     ops.push((ctx) => {
       const g = ctx.createRadialGradient(G, t, 0, G, t, CARD * 1.2);
       if (accent === "#0a0a0a") {
@@ -332,21 +342,31 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
       rr(ctx, G, t, CARD, h, rLg);
       ctx.fill();
       const soft = onAccent === "#ffffff" ? "rgba(255,255,255,0.62)" : "rgba(0,0,0,0.55)";
-      text(ctx, counted !== undefined ? "Cash on hand" : "Expected in the drawer", L, t + 14, font(14), soft);
-      text(ctx, fmt(counted ?? r.cash.expected), L, t + 34, font(36, 500), onAccent);
-      if (counted !== undefined && diff !== undefined) {
-        dot(ctx, L, t + 86, diff === 0 ? success : dangerDot);
+      text(ctx, counted !== undefined ? "Cash on hand" : "Expected in the drawer", L, t + 12, font(13), soft);
+      text(ctx, fmt(counted ?? r.cash.expected), L, t + 30, font(32, 500), onAccent);
+      let ly = t + 74;
+      if (status) {
+        dot(ctx, L, ly + 8, diff === 0 ? success : dangerDot);
         text(
           ctx,
-          diff === 0 ? `Matches the ${fmt(r.cash.expected)} expected` : `${differenceText(diff, fmt)} of the ${fmt(r.cash.expected)} expected`,
+          diff === 0 ? `Matches the ${fmt(r.cash.expected)} expected` : `${differenceText(diff!, fmt)} of the ${fmt(r.cash.expected)} expected`,
           L + 16,
-          t + 78,
+          ly,
           font(14),
           onAccent,
         );
-      } else text(ctx, `Float ${fmt(r.cash.float)} plus cash sales, less till expenses`, L, t + 78, font(14), soft);
+        ly += 22;
+      }
+      for (const [lines, f, step] of [[sumLines, font(13), 18], [coinLines, font(12.5), 17]] as const) {
+        ctx.font = f;
+        ctx.fillStyle = soft;
+        lines.forEach((ln) => {
+          ln.forEach((w) => ctx.fillText(w.w, L + w.x, ly));
+          ly += step;
+        });
+      }
     });
-    y += h + 12;
+    y += h + GAP;
   }
 
   /* ---------- three numbers ---------- */
@@ -361,50 +381,50 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     ];
     const gap = 10;
     const tw = (CARD - gap * 2) / 3;
-    const h = 64;
+    const h = 58;
     ops.push((ctx) => {
       tiles.forEach((tile, i) => {
         const x = G + i * (tw + gap);
         text(ctx, tile.label, x, t, font(13), ink2);
-        const vf = font(22, 500);
-        let size = 22;
-        while (size > 15 && width(tile.value, font(size, 500)) > tw - 32) size--;
-        text(ctx, tile.value, x, t + 20, size === 22 ? vf : font(size, 500), tile.label === "Expenses" ? danger : ink);
-        text(ctx, fit(tile.note, font(12.5), tw - 16), x, t + 48, font(12.5), ink3);
+        let size = 20;
+        while (size > 14 && width(tile.value, font(size, 500)) > tw - 24) size--;
+        text(ctx, tile.value, x, t + 18, font(size, 500), tile.label === "Expenses" ? danger : ink);
+        text(ctx, fit(tile.note, font(12.5), tw - 16), x, t + 43, font(12.5), ink3);
       });
     });
-    y += h + 12;
+    y += h + GAP + 4;
   }
 
   /* ---------- who worked ---------- */
-  for (const [part, group] of sections(people, () => 44, 8)) {
-    const row = 44;
+  for (const [part, group] of sections(people, () => 36, 8)) {
+    const row = 36;
     card(group.length * row - 8, (ctx, top) => {
       group.forEach((p, i) => {
         const ty = top + i * row;
-        if (i) divider(ctx, ty - 8);
-        avatar(ctx, p, imagesFor.get(ctx)?.get(r.faces[p]) ?? null, L, ty, 32);
-        const role = r.roles[p];
-        text(ctx, fit(p, font(15, 500), R - L - 52), L + 50, role ? ty : ty + 9, font(15, 500), ink);
-        if (role) text(ctx, role, L + 50, ty + 20, font(13.5), ink2);
+        if (i) divider(ctx, ty - 4);
+        avatar(ctx, p, imagesFor.get(ctx)?.get(r.faces[p]) ?? null, L, ty, 28);
+        const role = r.roles[p] ?? "";
+        const rw = role ? width(role, font(13.5)) + 12 : 0;
+        text(ctx, fit(p, font(15, 500), R - L - 40 - rw), L + 40, ty + 5, font(15, 500), ink);
+        if (role) text(ctx, role, R, ty + 6, font(13.5), ink2, "right");
       });
     }, part ? "On shift · continued" : "On shift", r.place ? undefined : r.hours, group.map((p) => r.faces[p]));
   }
 
   /* ---------- what sold ---------- */
-  for (const [part, group] of sections(sold, () => 64, 12)) {
-    const row = 64;
-    card(group.length * row - 12, (ctx, top) => {
+  for (const [part, group] of sections(sold, () => 46, 10)) {
+    const row = 46;
+    card(group.length * row - 10, (ctx, top) => {
       group.forEach((s, i) => {
         const ty = top + i * row;
-        if (i) divider(ctx, ty - 12);
-        const size = 48;
+        if (i) divider(ctx, ty - 5);
+        const size = 36;
         itemPreview(ctx, s, L, ty, size);
         const money = fmt(s.revenue);
         const mw = width(money, font(15, 500));
-        text(ctx, fit(s.name, font(15, 500), R - L - size - 30 - mw), L + size + 14, ty + 6, font(15, 500), ink);
-        text(ctx, `${round(s.quantity)} sold`, L + size + 14, ty + 28, font(13.5), ink2);
-        text(ctx, money, R, ty + 6, font(15, 500), ink, "right");
+        text(ctx, fit(s.name, font(15, 500), R - L - size - 24 - mw), L + size + 12, ty + 1, font(15, 500), ink);
+        text(ctx, `${round(s.quantity)} sold`, L + size + 12, ty + 20, font(13), ink2);
+        text(ctx, money, R, ty + 1, font(15, 500), ink, "right");
       });
     }, part ? "What sold · continued" : "What sold", part ? undefined : `${r.sold.reduce((n, s) => n + s.quantity, 0)} items`, group.map((s) => s.image));
   }
@@ -412,7 +432,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   /* ---------- how they paid ---------- */
   // One way of paying needs no card: the sentence already has the total.
   if (r.methods.length > 1 || r.methods.some((method) => method.expenses)) {
-    const row = 74;
+    const row = 58;
     const total = r.methods.reduce((n, x) => n + x.amount, 0) || 1;
     for (const [part, group] of sections(r.methods, () => row, 10)) card(group.length * row - 10, (ctx, top) => {
       group.forEach((x, i) => {
@@ -425,10 +445,10 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
         while (size > 10 && width(sale + deduction + result, font(size, 600)) > R - L) size--;
         const f = font(size, 500);
         const expenseX = L + width(sale, f);
-        text(ctx, sale, L, ty + 22, f, ink);
-        text(ctx, deduction, expenseX, ty + 22, f, danger);
-        text(ctx, result, expenseX + width(deduction, f), ty + 22, font(size, 600), ink);
-        bar(ctx, L, ty + 48, R - L, x.amount / total);
+        text(ctx, sale, L, ty + 20, f, ink);
+        text(ctx, deduction, expenseX, ty + 20, f, danger);
+        text(ctx, result, expenseX + width(deduction, f), ty + 20, font(size, 600), ink);
+        bar(ctx, L, ty + 42, R - L, x.amount / total);
       });
     }, part ? "By payment · continued" : "By payment");
   }
@@ -441,7 +461,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     return [...(s.origin ? [s.origin] : []), ...shown, ...(more ? [`${more} more changes`] : [])];
   };
   const stockOff = (s: ShiftReport["stock"][number]) => s.counted !== undefined ? round(s.counted - s.expected) : 0;
-  const stockRowHeight = (s: ShiftReport["stock"][number]) => 52 + stockNotes(s).length * 19 + (stockOff(s) ? 18 : 0);
+  const stockRowHeight = (s: ShiftReport["stock"][number]) => 48 + stockNotes(s).length * 17 + (stockOff(s) ? 18 : 0);
   for (const [part, group] of sections(r.stock, stockRowHeight, 10)) {
     const heights = group.map(stockRowHeight);
     card(heights.reduce((a, b) => a + b, 0) - 10, (ctx, top) => {
@@ -450,15 +470,15 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
         const start = L + 44;
         const left = s.counted ?? s.expected;
         const off = stockOff(s);
-        if (i) divider(ctx, ty - 10);
+        if (i) divider(ctx, ty - 5);
         itemPreview(ctx, s, L, ty, 34);
         text(ctx, fit(s.name, font(15, 500), 196), start, ty, font(15, 500), ink);
         text(ctx, `${unitText(left, s.unit)} left`, R, ty + 1, font(14), ink2, "right");
-        text(ctx, fit(stockRowText(s), font(12.5), R - start), start, ty + 23, font(12.5), ink2);
-        let ly = ty + 43;
+        text(ctx, fit(stockRowText(s), font(12.5), R - start), start, ty + 20, font(12.5), ink2);
+        let ly = ty + 37;
         for (const note of stockNotes(s)) {
           text(ctx, fit(note, font(12.5), R - start), start, ly, font(12.5), ink2);
-          ly += 19;
+          ly += 17;
         }
         if (off) {
           dot(ctx, start, ly + 7, dangerDot);
@@ -476,46 +496,15 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     }, part ? "Stock · continued" : "Stock", undefined, group.map((s) => s.image));
   }
 
-  /* ---------- the drawer, step by step ---------- */
-  {
-    const steps: { label: string; value: string; strong?: boolean }[] = [
-      { label: "Float", value: fmt(r.cash.float) },
-      { label: "Cash sales", value: "+ " + fmt(r.cash.sales) },
-      ...(r.cash.expenses ? [{ label: "Paid from the till", value: "− " + fmt(r.cash.expenses) }] : []),
-      { label: "Expected", value: fmt(r.cash.expected), strong: true },
-      ...(r.cash.counted !== undefined ? [{ label: "Counted", value: fmt(r.cash.counted), strong: true }] : []),
-    ];
-    const coins = countRows(r.cash.count).map((c) => `${fmt(c.value)} × ${c.qty}`).join("   ");
-    const coinLines = coins ? wrap([{ text: coins, color: ink2 }], font(13.5), R - L) : [];
-    const row = 32;
-    card(steps.length * row - 12 + (coinLines.length ? 18 + coinLines.length * 20 : 0), (ctx, top) => {
-      steps.forEach((s, i) => {
-        const ty = top + i * row;
-        if (s.label === "Expected") divider(ctx, ty - 11);
-        const f = font(15, s.strong ? 500 : 400);
-        text(ctx, s.label, L, ty, f, s.strong ? ink : ink2);
-        text(ctx, s.value, R, ty, f, s.label === "Paid from the till" ? danger : ink, "right");
-      });
-      const ct = top + steps.length * row + 6;
-      ctx.font = font(13.5);
-      coinLines.forEach((ln, i) =>
-        ln.forEach((w) => {
-          ctx.fillStyle = ink2;
-          ctx.fillText(w.w, L + w.x, ct + i * 20);
-        }),
-      );
-    }, "Cash drawer");
-  }
-
   if (r.floatAdditions?.length) {
-    const row = 58;
-    for (const [part, additions] of sections(r.floatAdditions, () => row, 14)) card(additions.length * row - 14, (ctx, top) => {
+    const row = 50;
+    for (const [part, additions] of sections(r.floatAdditions, () => row, 12)) card(additions.length * row - 12, (ctx, top) => {
       additions.forEach((entry, i) => {
         const ty = top + i * row;
-        if (i) divider(ctx, ty - 14);
+        if (i) divider(ctx, ty - 7);
         const amount = fmt(entry.amount);
         text(ctx, fit(floatSourceLabel(entry), font(15, 500), R - L - width(amount, font(15, 500)) - 16), L, ty, font(15, 500), ink);
-        text(ctx, fit(`${entry.time}${entry.by ? ` · recorded by ${entry.by}` : ""}`, font(13.5), R - L), L, ty + 22, font(13.5), ink2);
+        text(ctx, fit(`${entry.time}${entry.by ? ` · ${entry.by}` : ""}`, font(13), R - L), L, ty + 20, font(13), ink2);
         text(ctx, fmt(entry.amount), R, ty, font(15, 500), ink, "right");
       });
     }, part ? "Cash added · continued" : "Cash added", "included in float");
@@ -523,14 +512,14 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
 
   /* ---------- expenses ---------- */
   if (r.expenses.length) {
-    const row = 58;
-    for (const [part, expenses] of sections(r.expenses, () => row, 14)) card(expenses.length * row - 14, (ctx, top) => {
+    const row = 50;
+    for (const [part, expenses] of sections(r.expenses, () => row, 12)) card(expenses.length * row - 12, (ctx, top) => {
       expenses.forEach((e, i) => {
         const ty = top + i * row;
-        if (i) divider(ctx, ty - 14);
+        if (i) divider(ctx, ty - 7);
         const amount = fmt(e.amount);
         text(ctx, fit(e.label, font(15, 500), R - L - width(amount, font(15, 500)) - 16), L, ty, font(15, 500), ink);
-        text(ctx, expenseSourceLabel(e), L, ty + 22, font(13.5), ink2);
+        text(ctx, expenseSourceLabel(e), L, ty + 20, font(13), ink2);
         text(ctx, amount, R, ty, font(15, 500), danger, "right");
       });
     }, part ? "Expenses · continued" : "Expenses");
@@ -538,59 +527,59 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
 
   /* ---------- pay back ---------- */
   if (r.payBack.length) {
-    const row = 52;
+    const row = 36;
     for (const [part, group] of sections(r.payBack, () => row, 8)) card(group.length * row - 8, (ctx, top) => {
       group.forEach((p, i) => {
         const ty = top + i * row;
-        if (i) divider(ctx, ty - 8);
-        avatar(ctx, p.name, imagesFor.get(ctx)?.get(r.faces[p.name]) ?? null, L, ty, 36);
-        text(ctx, p.name, L + 50, ty + 9, font(15, 500), ink);
-        text(ctx, fmt(p.amount), R, ty + 9, font(15, 500), ink, "right");
+        if (i) divider(ctx, ty - 4);
+        avatar(ctx, p.name, imagesFor.get(ctx)?.get(r.faces[p.name]) ?? null, L, ty, 28);
+        text(ctx, fit(p.name, font(15, 500), R - L - 120), L + 40, ty + 5, font(15, 500), ink);
+        text(ctx, fmt(p.amount), R, ty + 5, font(15, 500), ink, "right");
       });
     }, part ? "Pay back · continued" : "Pay back", "paid from their pocket", group.map((p) => r.faces[p.name]));
   }
 
-  pages.push({ ops, sources });
-  // The packing/prep list always starts on its own page, separate from cash and stock counts.
+  /* ---------- needed for next shift: same flow, no page of its own ---------- */
   if (r.closingNeeds?.length) {
-    pageLabel = "Needed for next shift";
-    sources = new Set();
-    ops = [(ctx) => {
-      text(ctx, "Needed for next shift", G, 26, font(25, 600), ink);
-      text(ctx, fit(r.name, font(14), CARD), G, 66, font(14), ink2);
-      text(ctx, r.date, G, 88, font(13), ink2);
-    }];
-    y = 122;
     const groups = new Map<string, NonNullable<ShiftReport["closingNeeds"]>>();
     for (const item of r.closingNeeds) {
       const items = groups.get(item.group) ?? [];
       items.push(item);
       groups.set(item.group, items);
     }
-    for (const [group, items] of groups) {
-      const rows = items.map((item) => {
+    // One card, with each group as a small grey label, so short lists take a few lines.
+    type Row = { label: string } | { amount: string; lines: string[] };
+    const named = groups.size > 1;
+    const rows: Row[] = [...groups].flatMap(([group, items]) => [
+      ...(named ? [{ label: group }] : []),
+      ...items.map((item) => {
         const amount = closingNeedLabel(item);
-        const lines = wrapReportText(item.name, (s) => width(s, font(16, 500)), CARD - P * 2 - width(amount, font(15)) - 24);
-        return { amount, lines, height: Math.max(44, lines.length * 22 + 18) };
-      });
-      // Plan bounded cards before drawing, so every name and quantity survives long lists.
-      for (const [part, block] of sections(rows, (row) => row.height, 14)) {
-        const height = block.reduce((sum, row) => sum + row.height, 0);
-        card(height - 14, (ctx, top) => {
-          let ty = top;
-          for (const row of block) {
-            row.lines.forEach((name, i) => text(ctx, name, L, ty + i * 22, font(16, 500), ink));
-            text(ctx, row.amount, R, ty + 1, font(15), ink2, "right");
-            ty += row.height;
+        return { amount, lines: wrapReportText(item.name, (s) => width(s, font(15, 500)), CARD - P * 2 - width(amount, font(14)) - 24) };
+      }),
+    ]);
+    const heightOf = (row: Row) => "label" in row ? 24 : row.lines.length * 20 + 10;
+    for (const [part, block] of sections(rows, heightOf, 10)) {
+      const height = block.reduce((sum, row) => sum + heightOf(row), 0);
+      card(height - 10, (ctx, top) => {
+        let ty = top;
+        block.forEach((row, i) => {
+          if ("label" in row) {
+            text(ctx, fit(row.label, font(13), CARD - P * 2), L, ty + (i ? 4 : 0), font(13), ink3);
+            ty += 24;
+            return;
           }
-        }, fit(part ? `${group} · continued` : group, font(18, 500), CARD - P * 2));
-      }
+          row.lines.forEach((name, n) => text(ctx, name, L, ty + n * 20, font(15, 500), ink));
+          text(ctx, row.amount, R, ty + 1, font(14), ink2, "right");
+          ty += heightOf(row);
+        });
+      }, part ? "Next shift · continued" : "Needed for next shift", named ? undefined : [...groups.keys()][0]);
     }
-    pages.push({ ops, sources, label: pageLabel });
   }
+
+  pages.push({ ops, sources });
   return {
     count: pages.length,
-    label: (page) => pages[page]?.label ?? `Shift report · ${page + 1} of ${pages.length}`,
+    label: (page) => `Shift report · ${page + 1} of ${pages.length}`,
     async render(page, signal) {
       signal?.throwIfAborted();
       const plan = pages[page];
