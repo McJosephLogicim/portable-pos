@@ -387,7 +387,26 @@
 .selectSuggest {
   justify-self: start;
   align-self: flex-start;
+  max-width: 100%;
+  min-width: 0;
   margin: -4px 0 4px 2px;
+}
+.selectSuggest > svg {
+  flex: none;
+}
+/* "Add 2 more" and "shifts" stay whole; a long event name gives way with an ellipsis.
+   The full name is on the shift sheet and in Edit's Organizer and event. */
+.selectSuggestText {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+}
+.selectSuggestText > span {
+  flex: none;
+}
+.selectSuggestText > :global(.ellipsis) {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .bulkChange {
