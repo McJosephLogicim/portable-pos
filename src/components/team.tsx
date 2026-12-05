@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { APP_NAME } from "@/lib/app-brand";
 import { inviteLink } from "@/lib/join-link";
-import { Banknote, ChevronRight, HandPlatter, Medal, Trash2, UserPlus } from "lucide-react";
+import { Banknote, ChevronRight, HandPlatter, Medal, Trash2, UserPlus, UserRound } from "lucide-react";
 import type { Member, Role, TeamRosterMember } from "@/lib/types";
 import { amountText, parseMoney } from "@/lib/domain";
 import { roleNames } from "@/lib/team";
@@ -311,6 +311,124 @@ function MemberSheet({
   );
 }
 
+/**
+ * The team's open invite link: one link for the group chat, no names or emails. Whoever opens it
+ * and signs in joins as a team member. Inviting one person (by email, or as an owner) sits below.
+ */
+function TeamLinkSheet({
+  code,
+  demo,
+  onTurn,
+  onInviteOne,
+  onClose,
+}: {
+  code?: string;
+  demo?: boolean;
+  onTurn: (on: boolean) => Promise<boolean>;
+  onInviteOne: () => void;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copyError, setCopyError] = useState("");
+  const [confirm, setConfirm] = useState<"replace" | "off" | null>(null);
+  const link = code ? inviteLink(location.origin, code) : "";
+  async function turnOn() {
+    setBusy(true);
+    setError("");
+    try {
+      await onTurn(true);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Sheet
+        title="Invite to the team"
+        onClose={onClose}
+        busy={busy}
+        help={
+          <>
+            <p>Share one link in your group chat. Anyone who opens it and signs in joins as a team member, without a name or email from you. They fill in their own name and staff details after joining.</p>
+            <p>Owners can replace the link or turn it off at any time. The old link stops working, and people who already joined stay on the team.</p>
+          </>
+        }
+        footer={
+          link ? (
+            <>
+              <CopyButton
+                primary
+                text={link}
+                label="Copy team link"
+                icon={<GlossyObject className="action-object" object="inviteLink" />}
+                disabled={busy}
+                onError={setCopyError}
+              />
+              <div className="row gap-8">
+                <button type="button" className="btn ghost compact grow" disabled={busy} onClick={() => setConfirm("replace")}>
+                  New link
+                </button>
+                <button type="button" className="btn ghost danger compact grow" disabled={busy} onClick={() => setConfirm("off")}>
+                  Turn off
+                </button>
+              </div>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn block"
+              disabled={busy}
+              {...blocked(demo && "Sign in to share a team link.")}
+              onClick={() => void turnOn()}
+            >
+              {busy ? "Making link…" : "Make team link"}
+            </button>
+          )
+        }
+      >
+        <div className="card card-pad stack gap-4">
+          <span className="label">Team link</span>
+          {link ? (
+            <span className="strong ellipsis" translate="no">{link.replace(/^https?:\/\//, "")}</span>
+          ) : (
+            <span className="strong">Off</span>
+          )}
+        </div>
+        {error && <p className="alert" role="alert">{error}</p>}
+        {copyError && link && (
+          <div className="stack gap-8">
+            <p className="alert" role="alert">{copyError}</p>
+            <pre className="schedule-text">{link}</pre>
+          </div>
+        )}
+        <div className="card card-list">
+          <Row
+            icon={<UserRound size={18} strokeWidth={1.8} />}
+            title="Invite one person"
+            description="By name or email, with their pay"
+            onClick={onInviteOne}
+          />
+        </div>
+      </Sheet>
+      {confirm && (
+        <ConfirmSheet
+          title={confirm === "off" ? "Turn off the team link?" : "Make a new team link?"}
+          detail={confirm === "off"
+            ? "The link stops working. People who already joined stay on the team."
+            : "The old link stops working. Share the new one with anyone who hasn’t joined yet."}
+          confirmLabel={confirm === "off" ? "Turn off" : "Make new link"}
+          destructive={confirm === "off"}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => onTurn(confirm === "replace")}
+        />
+      )}
+    </>
+  );
+}
+
 function memberAccessLabel({ primaryOwner, owner }: TeamRosterMember, demo = false) {
   if (primaryOwner || (demo && owner)) return "Owner";
   return owner ? "Co-owner" : "Team member";
@@ -327,7 +445,8 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
   const canManage = !me || me.owner;
   const canLeave = !props.demo && me && (!me.owner || team.some((m) => m.id === me.memberId && !m.primaryOwner));
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const [editing, setEditing] = useState<Member | "new" | null>(props.startAdding ? "new" : null);
+  const [editing, setEditing] = useState<Member | "new" | null>(null);
+  const [linkOpen, setLinkOpen] = useState(Boolean(props.startAdding));
   // A joined person's name is theirs to change, from their own profile.
   const canChangeName = !editing || editing === "new" || !editing.joined;
   // After an invite, open the new person so their link is ready to share.
@@ -353,7 +472,7 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
   const inTab = pending ? waiting : sorted;
   const shown = inTab.filter((m) => matches(query, m.name, m.email));
   const invite = (
-    <button className={`btn${props.primaryAction ? " secondary" : ""}`} onClick={() => setEditing("new")}>
+    <button className={`btn${props.primaryAction ? " secondary" : ""}`} onClick={() => setLinkOpen(true)}>
       <UserPlus size={18} /> Invite
     </button>
   );
@@ -425,6 +544,16 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
                 </button>
               ))}
             </div>
+          )}
+          {linkOpen && (
+            <TeamLinkSheet
+              key="team-link"
+              code={props.state.teamLink}
+              demo={props.demo}
+              onTurn={(on) => act({ action: "teamLink", on }, on ? "Team link ready" : "Team link turned off")}
+              onInviteOne={() => setEditing("new")}
+              onClose={() => setLinkOpen(false)}
+            />
           )}
           {editing && (
             <MemberSheet

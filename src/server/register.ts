@@ -27,9 +27,9 @@ import { hashPin, verifyPin } from "./pin";
 import { bookings, businesses, completedOnboarding, expenses, images, members, offlineCommands, sales, shifts, syncedEvents } from "./schema";
 import { activeTill, presentExpense, presentSale, presentShift, snapshot as baseSnapshot, tillBooking } from "./snapshot";
 import { applyEvents, claimRegisterEvent, closingFigures } from "./sync";
-import { acceptInvite, listBusinesses, presentBooking, presentMe, resolveAccess, runPlan, type Actor } from "./team";
+import { acceptInvite, listBusinesses, presentBooking, presentMe, resolveAccess, runPlan, setTeamLink, type Actor } from "./team";
 
-const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", "fixExpense", ...ownerPlanActions];
+const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", "fixExpense", "teamLink", ...ownerPlanActions];
 const pinActions = ["reverse", "close", "reopen", ...ownerActions];
 
 async function checkBoothPhotos(tx: Transaction, businessId: string, photos: string[] = []) {
@@ -212,6 +212,10 @@ export async function runCommand(
       return snapshot(access);
     }
     ensure(!ownerActions.includes(cmd.action) || me.owner, "Only the owner can change this.", 400);
+    if (cmd.action === "teamLink") {
+      const teamInviteCode = await setTeamLink(tx, business.id, cmd.on);
+      return snapshot({ ...access, business: { ...business, teamInviteCode } });
+    }
     /** Every booth's open shift. */
     const openShifts = () =>
       tx.select().from(shifts).where(and(eq(shifts.businessId, business.id), isNull(shifts.closedAt)));

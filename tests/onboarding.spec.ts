@@ -70,6 +70,7 @@ test("onboarding saves the real setup, keeps till practice local, and completes 
   // Reload in the middle of onboarding. The real shift and the local closing exercise survive.
   await page.reload();
   await page.getByRole("button", { name: "Add someone" }).click();
+  await page.getByRole("dialog", { name: "Invite to the team" }).getByRole("button", { name: /Invite one person/ }).click();
   const invite = page.getByRole("dialog", { name: "Invite someone" });
   await invite.getByRole("textbox", { name: "Name", exact: true }).fill("Live teammate");
   await invite.getByRole("button", { name: "Create", exact: true }).click();

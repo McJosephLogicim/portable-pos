@@ -349,6 +349,7 @@ export async function snapshot(
   const plan = {
     me,
     faces,
+    ...(me.owner && business.teamInviteCode ? { teamLink: business.teamInviteCode } : {}),
     team: me.owner
       ? (await tx.select().from(members).where(eq(members.businessId, business.id)))
           .map((member) => presentMember(member, business.ownerId))
