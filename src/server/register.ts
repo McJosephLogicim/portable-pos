@@ -3,7 +3,7 @@ import { checkClosingNeeds } from "../lib/closing-needs";
 import { reopenShift, reopenShiftProblem } from "../lib/reopen-shift";
 import { commandBase, digest } from "../lib/offline-command";
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { adjustTillCount } from "../lib/till-counts";
 import { checkCount } from "../lib/cash";
 import { changeMenuCategories, menuCategoryNames } from "../lib/menu-categories";
@@ -51,6 +51,8 @@ async function deleteBusiness(tx: Transaction, businessId: string) {
   await tx.delete(syncedEvents).where(inArray(syncedEvents.shiftId, shiftIds));
   await tx.delete(shifts).where(eq(shifts.businessId, businessId));
   await tx.delete(bookings).where(eq(bookings.businessId, businessId));
+  // Profile photos and IDs belong to the person, who may be on other businesses.
+  await tx.update(images).set({ businessId: null }).where(and(eq(images.businessId, businessId), isNotNull(images.userId)));
   await tx.delete(images).where(eq(images.businessId, businessId));
   await tx.delete(members).where(eq(members.businessId, businessId));
   await tx.delete(businesses).where(eq(businesses.id, businessId));
@@ -536,6 +538,7 @@ export async function runCommand(
     } else if (cmd.action === "profile") {
       const target = cmd.memberId ?? member.id;
       // Name, photo and staff details belong to the person: nobody else edits them, owners included.
+      // They're one profile for the account: saving here updates every business it's on (0024 triggers).
       ensure(target === member.id, "Only you can change your own profile.", 403);
       ensure(cmd.photo !== undefined || cmd.name || cmd.details, "Nothing to change.");
       await tx
@@ -549,8 +552,9 @@ export async function runCommand(
       // ID photos open only for the person they belong to and the owners.
       const ids = detailPhotos(cmd.details).map((url) => url.slice("/api/proofs/".length));
       if (ids.length)
-        await tx.update(images).set({ memberId: target })
-          .where(and(inArray(images.id, ids), eq(images.businessId, business.id), eq(images.private, true)));
+        await tx.update(images).set({ memberId: target, userId: member.userId })
+          .where(and(inArray(images.id, ids), eq(images.private, true),
+            or(eq(images.businessId, business.id), eq(images.userId, member.userId!))));
     } else if (cmd.action === "link") {
       const open = await tillShift();
       ensure(open, "Open the till first.", 409);

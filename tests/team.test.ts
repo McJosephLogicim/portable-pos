@@ -608,8 +608,11 @@ test(
       const asBeaAtNight = (input: object) => runCommand({ ...beaUser, businessId: second }, input);
       const originalOwner = resent.team!.find((m) => m.id === resent.me!.memberId)!;
       assert.equal(originalOwner.primaryOwner, true);
+      // Once she joined, the team shows the name from her profile, not the one on her invite.
+      const joinedBea = (await night({ action: "bootstrap" })).team!.find((m) => m.id === pendingBea.id)!;
+      assert.equal(joinedBea.name, "Bea Santos");
       const promote = {
-        action: "member", memberId: pendingBea.id, name: pendingBea.name, rate: pendingBea.rate, owner: true, pin: "9999",
+        action: "member", memberId: pendingBea.id, name: joinedBea.name, rate: pendingBea.rate, owner: true, pin: "9999",
       };
       await assert.rejects(night({ ...promote, pin: "0000" }), /PIN/);
       await assert.rejects(asBeaAtNight(promote), /Only the owner/);
