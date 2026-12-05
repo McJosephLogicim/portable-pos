@@ -1429,6 +1429,7 @@ export function Workspace() {
           key={userId + ":" + business.id}
           userId={userId}
           businessId={business.id}
+          timeZone={business.timeZone}
           name={state.me.name}
           details={state.me.details}
           onSave={(input) => owner({ action: "profile", ...input })}

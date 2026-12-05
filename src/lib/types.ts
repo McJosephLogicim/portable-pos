@@ -374,7 +374,8 @@ export interface StaffDetails {
   birthday?: string;
   email?: string;
   phone?: string;
-  address?: string;
+  /** Picked on the map, the same way a shift's location is. */
+  address?: Place;
   emergencyName?: string;
   emergencyRelationship?: string;
   emergencyPhone?: string;

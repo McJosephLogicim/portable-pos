@@ -1326,6 +1326,7 @@ function ProfileCard(props: SettingsProps) {
       {editingDetails && (
         <StaffDetailsSheet
           self
+          timeZone={props.state.business!.timeZone}
           name={me.name}
           details={me.details}
           onClose={() => setEditingDetails(false)}

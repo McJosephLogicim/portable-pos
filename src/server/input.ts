@@ -17,7 +17,12 @@ const staffDetails = z.object({
   birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   email: z.email().max(200).optional(),
   phone: detailText(30),
-  address: detailText(300),
+  address: z.object({
+    name: z.string().trim().min(1).max(160),
+    address: z.string().trim().max(240).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lon: z.number().min(-180).max(180).optional(),
+  }).optional(),
   emergencyName: detailText(120),
   emergencyRelationship: detailText(60),
   emergencyPhone: detailText(30),

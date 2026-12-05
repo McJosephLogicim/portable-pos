@@ -31,8 +31,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?[\d\s()-]{7,20}$/;
 
 /** Why a filled-in field isn't usable yet, or nothing when it's fine. */
-export function fieldProblem(field: keyof StaffDetails, value: string | undefined, today = new Date().toISOString().slice(0, 10)) {
-  const v = value?.trim();
+export function fieldProblem(field: keyof StaffDetails, value: unknown, today = new Date().toISOString().slice(0, 10)) {
+  const v = typeof value === "string" ? value.trim() : "";
   if (!v) return "";
   if (field === "email" && !EMAIL.test(v)) return "Enter a valid email address.";
   if ((field === "phone" || field === "emergencyPhone") && (!PHONE.test(v) || v.replace(/\D/g, "").length < 7))
@@ -47,7 +47,10 @@ export function stepProblem(step: StaffStep, details: StaffDetails, today?: stri
     const problem = fieldProblem(field, details[field], today);
     if (problem) return problem;
   }
-  const missing = def.required.find((field) => !details[field]?.trim());
+  const missing = def.required.find((field) => {
+    const value = details[field];
+    return typeof value === "string" ? !value.trim() : !value;
+  });
   return missing ? missingText[missing] ?? "Fill in every field." : "";
 }
 

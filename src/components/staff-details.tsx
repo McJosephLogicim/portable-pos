@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Camera, X } from "lucide-react";
+import { Camera, MapPin, X } from "lucide-react";
 import { blocked } from "@/lib/reject";
 import { blobToDataUrl, compressEvidencePhoto } from "@/lib/photo";
 import {
   cleanDetails, fieldProblem, relationships, STAFF_PURPOSE, staffSteps, stepDone, stepProblem, type StaffStep,
 } from "@/lib/staff-details";
-import type { StaffDetails } from "@/lib/types";
+import type { Place, StaffDetails } from "@/lib/types";
 import { SuggestInput } from "./combobox";
+import { LocationPicker, MapPreview } from "./places";
 import { buzz, errorText, Sheet, useProof } from "./ui";
 
 /** Shows a saved ID photo, which needs the signed-in account to load. */
@@ -98,9 +99,11 @@ export function StaffDetailsSheet({
   details: saved,
   self,
   canChangeName = true,
+  timeZone,
   onSave,
   onClose,
 }: {
+  timeZone: string;
   name: string;
   details?: StaffDetails;
   /** Filling in your own details, rather than an owner editing someone's. */
@@ -116,9 +119,10 @@ export function StaffDetailsSheet({
   const [touched, setTouched] = useState<Set<keyof StaffDetails>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [locating, setLocating] = useState(false);
   const index = staffSteps.findIndex((s) => s.id === step);
   const last = index === staffSteps.length - 1;
-  const set = (field: keyof StaffDetails) => (value: string | undefined) => setDetails((d) => ({ ...d, [field]: value }));
+  const set = (field: keyof StaffDetails) => (value: string | Place | undefined) => setDetails((d) => ({ ...d, [field]: value }));
   const touch = (field: keyof StaffDetails) => () => setTouched((t) => new Set(t).add(field));
   const problem = (field: keyof StaffDetails) => (touched.has(field) ? fieldProblem(field, details[field]) : "");
   const reason = (!name.trim() && step === "personal" ? "Add your name." : "") || stepProblem(step, details);
@@ -143,7 +147,7 @@ export function StaffDetailsSheet({
         <span>{label}</span>
         <input
           className="input"
-          value={details[field] ?? ""}
+          value={(details[field] as string | undefined) ?? ""}
           onChange={(e) => set(field)(e.target.value)}
           onBlur={touch(field)}
           aria-invalid={Boolean(issue) || undefined}
@@ -215,18 +219,28 @@ export function StaffDetailsSheet({
           {text("birthday", "Birthday", { type: "date", max: new Date().toISOString().slice(0, 10), autoComplete: self ? "bday" : "off" })}
           {text("email", "Email address", { type: "email", inputMode: "email", maxLength: 200, autoComplete: self ? "email" : "off", placeholder: "bea@email.com" })}
           {text("phone", "Contact number", { type: "tel", inputMode: "tel", maxLength: 30, autoComplete: self ? "tel" : "off", placeholder: "0917 123 4567" })}
-          <label className="field">
+          <div className="field">
             <span>Address</span>
-            <textarea
-              className="textarea"
-              rows={2}
-              maxLength={300}
-              autoComplete={self ? "street-address" : "off"}
-              placeholder="House no., street, barangay, city"
-              value={details.address ?? ""}
-              onChange={(e) => set("address")(e.target.value)}
-            />
-          </label>
+            <div className="place-card card-flat">
+              {details.address?.lat !== undefined && details.address.lon !== undefined && (
+                <MapPreview lat={details.address.lat} lon={details.address.lon} height={112} />
+              )}
+              <div className="row gap-6">
+                <button type="button" className="input place-button" aria-haspopup="dialog" onClick={() => setLocating(true)}>
+                  <MapPin size={18} strokeWidth={1.8} />
+                  <span className={"grow ellipsis" + (details.address ? "" : " g")}>
+                    {details.address ? details.address.name : "Search your street or barangay"}
+                  </span>
+                </button>
+                {details.address && (
+                  <button type="button" className="round flat" aria-label="Clear address" onClick={() => set("address")(undefined)}>
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+            {details.address?.address && <p className="label">{details.address.address}</p>}
+          </div>
         </div>
       )}
 
@@ -242,7 +256,7 @@ export function StaffDetailsSheet({
               newText={false}
               placeholder="e.g. Parent"
               suggestions={relationships.map((r) => ({ key: r, name: r }))}
-              onChange={set("emergencyRelationship")}
+              onChange={(v) => set("emergencyRelationship")(v)}
             />
           </div>
           {text("emergencyPhone", "Contact number", { type: "tel", inputMode: "tel", maxLength: 30, autoComplete: "off", placeholder: "0917 123 4567" })}
@@ -269,6 +283,18 @@ export function StaffDetailsSheet({
       )}
 
       {error && <p className="alert" role="alert">{error}</p>}
+      {locating && (
+        <LocationPicker
+          recent={[]}
+          purpose="Your address"
+          timeZone={timeZone}
+          onClose={() => setLocating(false)}
+          onPick={(place) => {
+            set("address")(place);
+            setLocating(false);
+          }}
+        />
+      )}
     </Sheet>
   );
 }
@@ -279,9 +305,10 @@ const ASK_AGAIN = 3 * 24 * 60 * 60 * 1000;
  * After someone joins a team, ask for their staff details once. "Later" waits a few days
  * before asking again; Settings keeps a dot on Staff details until they're done.
  */
-export function StaffDetailsPrompt({ userId, businessId, name, details, onSave, onSaved }: {
+export function StaffDetailsPrompt({ userId, businessId, timeZone, name, details, onSave, onSaved }: {
   userId: string;
   businessId: string;
+  timeZone: string;
   name: string;
   details?: StaffDetails;
   onSave: (input: { details: StaffDetails; name?: string }) => Promise<void>;
@@ -297,6 +324,7 @@ export function StaffDetailsPrompt({ userId, businessId, name, details, onSave, 
   return (
     <StaffDetailsSheet
       self
+      timeZone={timeZone}
       name={name}
       details={details}
       onClose={() => {

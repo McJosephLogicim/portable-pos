@@ -199,7 +199,10 @@ export function LocationPicker({
   timeZone,
   onPick,
   onClose,
+  purpose = "The shift will show up here",
 }: {
+  /** What picking it is for, shown above the pin. */
+  purpose?: string;
   recent: Place[];
   timeZone: string;
   onPick: (place: Place) => void;
@@ -403,7 +406,7 @@ export function LocationPicker({
           }
         >
           <div className="stack gap-4" style={{ textAlign: "center" }} aria-live="polite">
-            <p className="label">The shift will show up here</p>
+            <p className="label">{purpose}</p>
             <p className="strong">{preview?.name ?? "Finding the place…"}</p>
             {preview?.address && <p className="label">{preview.address}</p>}
           </div>

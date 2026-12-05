@@ -460,6 +460,7 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
           {detailsMember && (
             <StaffDetailsSheet
               key={detailsMember.id}
+              timeZone={business.timeZone}
               self={detailsMember.id === me?.memberId}
               name={detailsMember.name}
               details={detailsMember.details}

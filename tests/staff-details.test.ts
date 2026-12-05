@@ -12,7 +12,7 @@ const full = {
   birthday: "2001-04-09",
   email: "bea@email.com",
   phone: "0917 123 4567",
-  address: "12 Mabini St, Quezon City",
+  address: { name: "Mabini Street", address: "Quezon City, Metro Manila", lat: 14.676, lon: 121.0437 },
   emergencyName: "Maria Santos",
   emergencyRelationship: "Parent",
   emergencyPhone: "+63 917 765 4321",
@@ -27,7 +27,7 @@ test("staff details are done step by step, and the health ID is optional", () =>
   assert.match(stepProblem("emergency", { ...full, emergencyPhone: "12" }), /contact number/);
   assert.match(stepProblem("requirements", {}), /valid ID/);
   assert.equal(fieldProblem("birthday", "2999-01-01", "2026-12-05"), "Enter a real birthday.");
-  assert.deepEqual(cleanDetails({ address: "  ", phone: " 0917 " }), { phone: "0917" });
+  assert.deepEqual(cleanDetails({ address: undefined, phone: " 0917 " }), { phone: "0917" });
 });
 
 test("ID photos in staff details upload as private documents", async () => {
