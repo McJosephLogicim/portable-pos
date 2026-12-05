@@ -266,7 +266,10 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       const id = input.memberId ?? me.memberId;
       const faces = { ...(state.faces ?? {}) };
       const change: { photo?: string; name?: string; details?: StaffDetails } = {};
-      if (input.details) change.details = input.details;
+      if (input.details) {
+        if (id !== me.memberId) throw Error("Only you can change your own staff details.");
+        change.details = input.details;
+      }
       if (input.photo !== undefined) {
         if (input.photo) faces[id] = input.photo;
         else delete faces[id];

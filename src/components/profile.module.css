@@ -191,3 +191,16 @@
   border-radius: var(--radius-sm);
   background: var(--surface-muted);
 }
+.portrait :global(.photo-pick.small .photo-slot) {
+  width: 88px;
+  height: 88px;
+}
+.nameInput {
+  width: 100%;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  min-height: 32px;
+}

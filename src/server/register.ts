@@ -519,6 +519,7 @@ export async function runCommand(
     } else if (cmd.action === "profile") {
       const target = cmd.memberId ?? member.id;
       ensure(target === member.id || me.owner, "Only the owner can change someone else's profile.", 403);
+      ensure(!cmd.details || target === member.id, "Only you can change your own staff details.", 403);
       ensure(cmd.photo !== undefined || cmd.name || cmd.details, "Nothing to change.");
       if (cmd.name && target !== member.id) {
         const [profile] = await tx.select({ userId: members.userId, name: members.name }).from(members)

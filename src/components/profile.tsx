@@ -8,12 +8,12 @@ import { STAFF_PURPOSE, staffDetailsDone, staffSteps, stepsDone } from "@/lib/st
 import { bookingProfit, bookingTitle, rolesText } from "@/lib/team";
 import type { Booking, RegisterState, StaffDetails } from "@/lib/types";
 import type { OwnerAction } from "@/lib/demo";
-import { Row, SubPage } from "./settings";
+import { SubPage } from "./settings";
 import { useBookingSales } from "./shift-list";
 import { PhotoViewer } from "./receipt";
 import { StaffDetailsSheet, useShownPhoto } from "./staff-details";
 import { Avatar } from "./team";
-import { EmptyState, Explain, Notice } from "./ui";
+import { EmptyState, errorText, Explain, Notice, PhotoPicker } from "./ui";
 import styles from "./profile.module.css";
 
 function monthYear(at: string, timeZone: string) {
@@ -112,6 +112,30 @@ function StaffCard({ details, who, zone, onEdit }: { details: StaffDetails; who:
   );
 }
 
+/** Staff details nobody has filled in yet. Only the person can start them. */
+function StaffEmpty({ self, first, left, onAdd }: { self: boolean; first: string; left: number; onAdd: () => void }) {
+  const started = left < staffSteps.length;
+  return (
+    <section className="stack gap-18" aria-labelledby="staff-title">
+      <h2 id="staff-title" className="group-title field-head">
+        Staff details
+        <Explain title="Staff details">
+          <p>{STAFF_PURPOSE} Only {self ? "you" : first} and the owners can see them.</p>
+        </Explain>
+      </h2>
+      <EmptyState
+        pose="team"
+        title={self ? (started ? `${left} of ${staffSteps.length} steps left` : "Add your staff details") : `${first} hasn’t added staff details yet`}
+        text={self
+          ? "Contact, emergency contact and ID, for staff records and events."
+          : "They’ll show here once they add them."}
+      >
+        {self && <button type="button" className="btn compact" onClick={onAdd}>{started ? "Continue" : "Add details"}</button>}
+      </EmptyState>
+    </section>
+  );
+}
+
 /** One line of the achievements to-do list: the badge, what it takes, and a tick once it's earned. */
 function TodoRow({ progress, index, earnedAt, zone }: { progress: Progress; index: number; earnedAt?: string; zone: string }) {
   const { def, value } = progress;
@@ -180,32 +204,84 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
   const first = name.split(/\s+/)[0];
 
   const detailsDone = staffDetailsDone(details);
-  // Only the person edits from here; owners use the Team page.
-  const staffRow = self && !detailsDone && (
-    <div className="card card-list">
-      <Row
-        icon={<IdCard size={18} strokeWidth={1.8} />}
-        title="Staff details"
-        description={stepsDone(details) ? `${staffSteps.length - stepsDone(details)} of ${staffSteps.length} steps left` : "Not filled in yet"}
-        detail={<span className="dot warn" aria-label="Not finished" />}
-        onClick={() => setEditingDetails(true)}
-      />
-    </div>
-  );
+  const [draft, setDraft] = useState(name);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  // Saves on its own when the field loses focus, or on the keyboard's Done or Enter.
+  async function saveName() {
+    const next = draft.trim();
+    if (!next) return setDraft(name);
+    if (next === name || saving) return;
+    setError("");
+    setSaving(true);
+    try {
+      await onAction({ action: "profile", name: next });
+      onSaved("Name saved");
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <SubPage title="Profile" onBack={onBack} backLabel={backLabel}>
-      {staffRow}
       <section className={"card " + styles.hero} aria-label={name}>
-        <div className={styles.portrait}><Avatar id={memberId} name={name} large /></div>
-        <h2 className={styles.name}>{name}{self && <span className="label"> · you</span>}</h2>
+        <div className={styles.portrait}>
+          {self ? (
+            <PhotoPicker
+              face
+              size="small"
+              value={me?.photo}
+              label="your profile photo"
+              onError={setError}
+              onChange={async (photo) => {
+                setError("");
+                await onAction({ action: "profile", photo: photo ?? null });
+                onSaved(photo ? "Photo saved" : "Photo removed");
+              }}
+            />
+          ) : (
+            <Avatar id={memberId} name={name} large />
+          )}
+        </div>
+        {self ? (
+          <input
+            className={"inline-input " + styles.nameInput}
+            aria-label="Your name"
+            maxLength={80}
+            enterKeyHint="done"
+            autoComplete="name"
+            value={draft}
+            disabled={saving}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => void saveName()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+              else if (e.key === "Escape") {
+                setDraft(name);
+                setTimeout(() => (document.activeElement as HTMLElement | null)?.blur());
+              }
+            }}
+          />
+        ) : (
+          <h2 className={styles.name}>{name}</h2>
+        )}
         <p className="label">
           {[access, profile.firstShift && "First shift " + monthYear(profile.firstShift, zone)].filter(Boolean).join(" · ")}
         </p>
+        {error && <p className="alert" role="alert">{error}</p>}
       </section>
-      {canSeeDetails && detailsDone && details && (
+      {canSeeDetails && (detailsDone && details ? (
         <StaffCard details={details} who={self ? "you" : first} zone={zone} onEdit={self ? () => setEditingDetails(true) : undefined} />
-      )}
+      ) : (
+        <StaffEmpty
+          self={self}
+          first={first}
+          left={staffSteps.length - stepsDone(details)}
+          onAdd={() => setEditingDetails(true)}
+        />
+      ))}
 
       {!profile.shifts.length ? (
         <>

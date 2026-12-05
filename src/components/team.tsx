@@ -3,14 +3,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { APP_NAME } from "@/lib/app-brand";
 import { inviteLink } from "@/lib/join-link";
-import { Banknote, ChevronRight, HandPlatter, IdCard, Medal, Trash2, UserPlus } from "lucide-react";
+import { Banknote, ChevronRight, HandPlatter, Medal, Trash2, UserPlus } from "lucide-react";
 import type { Member, Role, TeamRosterMember } from "@/lib/types";
 import { amountText, parseMoney } from "@/lib/domain";
 import { roleNames } from "@/lib/team";
 import type { SettingsProps } from "./settings";
 import { Row, SubPage, useDraft } from "./settings";
-import { StaffDetailsSheet } from "./staff-details";
-import { staffDetailsDone, staffSteps, stepsDone } from "@/lib/staff-details";
 import { AddMenu } from "./add-menu";
 import { BulkNamesSheet } from "./bulk-add";
 import { matches, RecordNoMatch, RecordSearch, RecordSheet, useRecordSave } from "./records";
@@ -103,14 +101,11 @@ function MemberSheet({
   onSave,
   onResend,
   onRemove,
-  onDetails,
   onProfile,
   onClose,
 }: {
   member?: Member;
   onProfile?: () => void;
-  /** Open their staff details: owners keep them up to date. */
-  onDetails?: () => void;
   canChangeName: boolean;
   canChangeAccess: boolean;
   /** A pending invite's link. */
@@ -198,20 +193,9 @@ function MemberSheet({
           <PhotoPicker face value={photo} onChange={setPhoto} label="profile photo" />
         </div>
       )}
-      {member && (onDetails || onProfile) && (
+      {member && onProfile && (
         <div className="card card-list">
-          {onProfile && (
-            <Row icon={<Medal size={18} strokeWidth={1.8} />} title="Profile" description="Streak, badges and activity" onClick={onProfile} />
-          )}
-          {onDetails && <Row
-            icon={<IdCard size={18} strokeWidth={1.8} />}
-            title="Staff details"
-            description={staffDetailsDone(member.details) ? "Contact, emergency contact and ID"
-              : stepsDone(member.details) ? `${staffSteps.length - stepsDone(member.details)} of ${staffSteps.length} steps left`
-              : "Not filled in yet"}
-            detail={!staffDetailsDone(member.details) && <span className="dot warn" aria-label="Not finished" />}
-            onClick={onDetails}
-          />}
+          <Row icon={<Medal size={18} strokeWidth={1.8} />} title="Profile" description="Staff details, streak and badges" onClick={onProfile} />
         </div>
       )}
       <div className="card card-pad stack gap-14">
@@ -324,8 +308,6 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
   const canLeave = !props.demo && me && (!me.owner || team.some((m) => m.id === me.memberId && !m.primaryOwner));
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [editing, setEditing] = useState<Member | "new" | null>(props.startAdding ? "new" : null);
-  const [detailsOf, setDetailsOf] = useState<string | null>(null);
-  const detailsMember = team.find((m) => m.id === detailsOf);
   const canChangeName = !editing || editing === "new" || !editing.primaryOwner || editing.id === me?.memberId;
   // After an invite, open the new person so their link is ready to share.
   const invited = useRef<Set<string> | null>(null);
@@ -454,31 +436,12 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
                   ? undefined
                   : () => act({ action: "invite", name: editing.name, email: editing.email, rate: editing.rate })
               }
-              onDetails={editing !== "new" && editing.joined ? () => setDetailsOf(editing.id) : undefined}
               // The teammate sheet stays open underneath, so Back returns to it.
               onProfile={editing !== "new" && editing.joined && props.onProfile ? () => props.onProfile!(editing.id) : undefined}
               onRemove={
                 editing === "new" || editing.owner
                   ? undefined
                   : () => act({ action: "removeMember", memberId: editing.id }, "Removed " + editing.name)
-              }
-            />
-          )}
-          {detailsMember && (
-            <StaffDetailsSheet
-              key={"details-" + detailsMember.id}
-              timeZone={business.timeZone}
-              self={detailsMember.id === me?.memberId}
-              name={detailsMember.name}
-              details={detailsMember.details}
-              canChangeName={!detailsMember.primaryOwner || detailsMember.id === me?.memberId}
-              // A step off the teammate sheet: closing it returns there.
-              onClose={() => setDetailsOf(null)}
-              onSave={(input) =>
-                act(
-                  { action: "profile", memberId: detailsMember.id, ...input },
-                  "Saved " + (input.name ?? detailsMember.name) + "’s details",
-                )
               }
             />
           )}
