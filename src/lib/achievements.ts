@@ -17,25 +17,34 @@ export interface AchievementDef {
   /** What is counted, for "3 of 10 shifts". */
   unit: (n: number) => string;
   how: string;
+  /** The to-do line for reaching a goal. */
+  todo: (goal: number) => string;
 }
 
 const plural = (word: string, many = word + "s") => (n: number) => (n === 1 ? word : many);
 
 export const achievements: AchievementDef[] = [
   { id: "shifts", names: ["First shift", "Regular", "Mainstay", "Veteran", "Centurion"], goals: [1, 10, 25, 50, 100],
-    unit: plural("shift"), how: "Work finished shifts." },
+    unit: plural("shift"), how: "Work finished shifts.",
+    todo: (n) => `Work ${n} finished ${n === 1 ? "shift" : "shifts"}` },
   { id: "quotas", names: ["On target", "Sharpshooter", "Quota pro", "Quota legend"], goals: [1, 5, 15, 30],
-    unit: plural("quota"), how: "Be on shifts that reach their sales quota." },
+    unit: plural("quota"), how: "Be on shifts that reach their sales quota.",
+    todo: (n) => `Be on ${n === 1 ? "a shift" : n + " shifts"} that hit the quota` },
   { id: "steady", names: ["Steady", "Reliable", "Rock solid", "Unstoppable"], goals: [2, 4, 8, 12],
-    unit: plural("week"), how: "Work at least one shift every week in a row." },
+    unit: plural("week"), how: "Work at least one shift every week in a row.",
+    todo: (n) => `Work a shift ${n} weeks in a row` },
   { id: "hotStreak", names: ["Hot streak", "On fire", "Untouchable"], goals: [3, 5, 10],
-    unit: plural("quota"), how: "Hit the quota on shifts in a row. A missed quota starts it over." },
+    unit: plural("quota"), how: "Hit the quota on shifts in a row. A missed quota starts it over.",
+    todo: (n) => `Hit the quota on ${n} shifts in a row` },
   { id: "explorer", names: ["Explorer", "Circuit regular", "Everywhere"], goals: [3, 6, 12],
-    unit: plural("event"), how: "Work at different events and places." },
+    unit: plural("event"), how: "Work at different events and places.",
+    todo: (n) => `Work at ${n} different events or places` },
   { id: "allRounder", names: ["All-rounder"], goals: [3],
-    unit: plural("shift"), how: "Work at least 3 shifts as cashier and 3 as server." },
+    unit: plural("shift"), how: "Work at least 3 shifts as cashier and 3 as server.",
+    todo: () => "Work 3 shifts as cashier and 3 as server" },
   { id: "topMonth", names: ["Top of the month", "Repeat champion", "Dynasty"], goals: [1, 3, 6],
-    unit: plural("month"), how: "Finish a month first on the team leaderboard, by quotas hit then shifts worked." },
+    unit: plural("month"), how: "Finish a month first on the team leaderboard, by quotas hit then shifts worked.",
+    todo: (n) => n === 1 ? "Finish a month first on the leaderboard" : `Finish ${n} months first on the leaderboard` },
 ];
 
 export interface Progress {
@@ -84,6 +93,12 @@ export interface Profile {
   badges: Badge[];
   activity: ActivityItem[];
   firstShift?: string;
+  /** Hours on finished shifts. */
+  hours: number;
+  /** Share of shifts with a quota that hit it, or null when none had one. */
+  hitRate: number | null;
+  /** Different events and places worked. */
+  places: number;
 }
 
 /** Monday of the week a day falls in. */
@@ -192,6 +207,7 @@ export function profileOf(
     return { start, worked: workedWeeks.has(start) };
   });
 
+  const quotaShifts = mine.filter((s) => s.booking.quota > 0);
   const progress = achievements.map((def) => ({ def, value: values[def.id], level: earned[def.id].length, earnedAt: earned[def.id] }));
   const badges = progress
     .flatMap((p) => p.earnedAt.map((at, i) => ({ id: p.def.id, level: i + 1, name: p.def.names[i], earnedAt: at })))
@@ -213,6 +229,9 @@ export function profileOf(
     badges,
     activity,
     firstShift: mine[0]?.booking.startsAt,
+    hours: mine.reduce((sum, s) => sum + (Date.parse(s.booking.endsAt) - Date.parse(s.booking.startsAt)) / 3_600_000, 0),
+    hitRate: quotaShifts.length ? quotaShifts.filter((s) => s.hit).length / quotaShifts.length : null,
+    places: places.size,
   };
 }
 

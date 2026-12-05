@@ -31,9 +31,11 @@ export function badgeName(id: AchievementId, level: number) {
 }
 
 /** A badge as just its icon. Locked ones are an outline. */
-export function BadgeMark({ id, level, size = "large", tone = "light" }: {
+export function BadgeMark({ id, level, size = "large", tone = "light", locked = !level }: {
   id: AchievementId;
   level: number;
+  /** Not earned yet: greyed out. */
+  locked?: boolean;
   size?: "large" | "small" | "tiny";
   tone?: "light" | "dark";
 }) {
@@ -42,12 +44,12 @@ export function BadgeMark({ id, level, size = "large", tone = "light" }: {
   const px = size === "large" ? 24 : size === "small" ? 17 : 12;
   return (
     <span className={styles.badge} data-size={size} data-tone={tone} aria-hidden="true">
-      <span className={styles.medal} data-locked={level ? undefined : ""}>
+      <span className={styles.medal} data-locked={locked ? "" : undefined}>
         <Icon size={px} strokeWidth={1.8} />
       </span>
       {size === "large" && goals > 1 && (
         <span className={styles.ticks}>
-          {Array.from({ length: goals }, (_, i) => <span key={i} data-on={i < level ? "" : undefined} />)}
+          {Array.from({ length: goals }, (_, i) => <span key={i} data-on={i < level && !locked ? "" : undefined} />)}
         </span>
       )}
     </span>
