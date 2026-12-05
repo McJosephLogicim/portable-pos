@@ -1192,11 +1192,13 @@ export function SellScreen({
     [l.productId, ...l.optionIds].some((id) => state.soldOut.includes(id)),
   );
   const q = query.trim().toLocaleLowerCase();
-  const items = menu.filter(
-    (i) =>
-      (!activeCategory || i.category.trim() === activeCategory) &&
-      (!q || (i.name + " " + i.category).toLocaleLowerCase().includes(q)),
-  );
+  const items = menu
+    .filter(
+      (i) =>
+        (!activeCategory || i.category.trim() === activeCategory) &&
+        (!q || (i.name + " " + i.category).toLocaleLowerCase().includes(q)),
+    )
+    .sort((a, b) => a.name.trim().localeCompare(b.name.trim(), undefined, { sensitivity: "base", numeric: true }));
   const shiftSales = state.sales.filter(
     (s) => s.shiftId === shift.id && !s.reversedAt,
   );
