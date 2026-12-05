@@ -142,7 +142,8 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         try {
           const response = await fetch(request);
-          if (response.status < 500) return response;
+          // A paused or failing host still lets a saved phone open its till.
+          if (response.ok) return response;
           return (await caches.match(ROOT, { cacheName: SHELL })) || response;
         } catch {
           return (
