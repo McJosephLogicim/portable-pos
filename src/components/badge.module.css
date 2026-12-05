@@ -1,0 +1,132 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+}
+.button {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  border-radius: 50%;
+  -webkit-tap-highlight-color: transparent;
+}
+.button:active .medal {
+  transform: scale(0.94);
+}
+.badge {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.medal {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: var(--on-accent);
+  box-shadow: inset 0 0 0 3px var(--surface), 0 0 0 1px var(--ink);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.badge[data-size="small"] .medal {
+  width: 40px;
+  height: 40px;
+  box-shadow: inset 0 0 0 2px var(--surface), 0 0 0 1px var(--ink);
+}
+.badge[data-size="tiny"] .medal {
+  width: 22px;
+  height: 22px;
+  box-shadow: none;
+}
+.badge[data-tone="dark"] .medal {
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+}
+.medal[data-locked] {
+  background: var(--surface-muted);
+  color: var(--ink-tertiary);
+  box-shadow: none;
+  border: 1.5px dashed var(--line-strong);
+}
+.ticks {
+  display: flex;
+  gap: 3px;
+}
+.ticks span {
+  width: 8px;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--line-strong);
+}
+.ticks span[data-on] {
+  background: var(--ink);
+}
+
+.tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  width: max-content;
+  max-width: 180px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--on-accent);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: var(--shadow-float);
+  animation: tip-in var(--dur-fast) var(--ease-out);
+}
+.tip::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  transform: translate(-50%, -4px) rotate(45deg);
+  border-radius: 2px;
+}
+.tip[data-tone="dark"] {
+  background: #fff;
+  color: #0a0a0a;
+}
+.tipDetail {
+  font-weight: 400;
+  opacity: 0.65;
+  font-size: 11.5px;
+}
+@keyframes tip-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tip { animation: none; }
+}
+
+.streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.streak[data-tone="dark"] {
+  color: #fff;
+}

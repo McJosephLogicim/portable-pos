@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { APP_NAME } from "@/lib/app-brand";
 import { inviteLink } from "@/lib/join-link";
-import { Banknote, ChevronRight, HandPlatter, IdCard, Trash2, UserPlus } from "lucide-react";
+import { Banknote, ChevronRight, HandPlatter, IdCard, Medal, Trash2, UserPlus } from "lucide-react";
 import type { Member, Role, TeamRosterMember } from "@/lib/types";
 import { amountText, parseMoney } from "@/lib/domain";
 import { roleNames } from "@/lib/team";
@@ -104,9 +104,11 @@ function MemberSheet({
   onResend,
   onRemove,
   onDetails,
+  onProfile,
   onClose,
 }: {
   member?: Member;
+  onProfile?: () => void;
   /** Open their staff details: owners keep them up to date. */
   onDetails?: () => void;
   canChangeName: boolean;
@@ -196,9 +198,12 @@ function MemberSheet({
           <PhotoPicker face value={photo} onChange={setPhoto} label="profile photo" />
         </div>
       )}
-      {member && onDetails && (
+      {member && (onDetails || onProfile) && (
         <div className="card card-list">
-          <Row
+          {onProfile && (
+            <Row icon={<Medal size={18} strokeWidth={1.8} />} title="Profile" description="Streak, badges and activity" onClick={onProfile} />
+          )}
+          {onDetails && <Row
             icon={<IdCard size={18} strokeWidth={1.8} />}
             title="Staff details"
             description={staffDetailsDone(member.details) ? "Contact, emergency contact and ID"
@@ -206,7 +211,7 @@ function MemberSheet({
               : "Not filled in yet"}
             detail={!staffDetailsDone(member.details) && <span className="dot warn" aria-label="Not finished" />}
             onClick={onDetails}
-          />
+          />}
         </div>
       )}
       <div className="card card-pad stack gap-14">
@@ -307,7 +312,7 @@ function memberAccessLabel({ primaryOwner, owner }: TeamRosterMember, demo = fal
   return owner ? "Co-owner" : "Team member";
 }
 
-export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" | "onAction" | "onSaved" | "onBack" | "backLabel"> & {
+export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" | "onAction" | "onSaved" | "onBack" | "backLabel" | "onProfile"> & {
   startAdding?: boolean;
   primaryAction?: ReactNode;
 }) {
@@ -450,6 +455,10 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
                   : () => act({ action: "invite", name: editing.name, email: editing.email, rate: editing.rate })
               }
               onDetails={editing !== "new" && editing.joined ? () => setDetailsOf(editing.id) : undefined}
+              onProfile={editing !== "new" && editing.joined && props.onProfile ? () => {
+                setEditing(null);
+                props.onProfile!(editing.id);
+              } : undefined}
               onRemove={
                 editing === "new" || editing.owner
                   ? undefined
@@ -465,7 +474,11 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
               name={detailsMember.name}
               details={detailsMember.details}
               canChangeName={!detailsMember.primaryOwner || detailsMember.id === me?.memberId}
-              onClose={() => setDetailsOf(null)}
+              // It's a step off the teammate sheet, so closing it leaves both.
+              onClose={() => {
+                setDetailsOf(null);
+                setEditing(null);
+              }}
               onSave={(input) =>
                 act(
                   { action: "profile", memberId: detailsMember.id, ...input },
@@ -482,14 +495,17 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
       {!canManage && roster.length > 0 && (
         <div className="card card-list" role="list" aria-label="Team roster">
           {roster.map((person) => (
-            <div className="list-row" role="listitem" key={person.id}>
-              <Avatar id={person.id} name={person.name} />
-              <span className="grow stack">
-                <span className="ellipsis">
-                  {person.name}{person.id === me.memberId && <span className="label"> (you)</span>}
+            <div role="listitem" key={person.id}>
+              <button type="button" className="list-row" disabled={!props.onProfile} onClick={() => props.onProfile?.(person.id)}>
+                <Avatar id={person.id} name={person.name} />
+                <span className="grow stack">
+                  <span className="ellipsis">
+                    {person.name}{person.id === me.memberId && <span className="label"> (you)</span>}
+                  </span>
+                  <span className="label">{memberAccessLabel(person)}</span>
                 </span>
-                <span className="label">{memberAccessLabel(person)}</span>
-              </span>
+                {props.onProfile && <ChevronRight size={18} className="chev" aria-hidden="true" />}
+              </button>
             </div>
           ))}
         </div>

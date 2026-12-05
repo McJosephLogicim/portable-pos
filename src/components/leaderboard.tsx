@@ -54,7 +54,7 @@ function RankPortrait({ rank, board }: { rank: Rank; board: Board }) {
   return <span className={styles.categoryIcon} aria-hidden="true"><Icon strokeWidth={1.6} /></span>;
 }
 
-export function LeaderboardPage({ state, demo, onBack }: { state: RegisterState; demo: boolean; onBack: () => void }) {
+export function LeaderboardPage({ state, demo, onBack, onProfile }: { state: RegisterState; demo: boolean; onBack: () => void; onProfile?: (memberId: string) => void }) {
   const [board, setBoard] = useState<Board>("people");
   const [range, setRange] = useState<Period>("month");
   const [share, setShare] = useState<LeaderboardShare | null>(null);
@@ -187,15 +187,16 @@ export function LeaderboardPage({ state, demo, onBack }: { state: RegisterState;
                     <p className={styles.score}>{score(rank)}</p>
                     <p className={styles.shifts}>{shifts(rank)}</p>
                   </div>
-                  {owner && (
+                  {(owner || (board === "people" && onProfile)) && (
                     <button
                       type="button"
                       className={styles.rankDetailsButton}
-                      aria-label={`View rank ${i + 1} details for ${rank.label}`}
-                      aria-haspopup="dialog"
+                      aria-label={owner ? `View rank ${i + 1} details for ${rank.label}` : `Open ${rank.label}’s profile`}
+                      aria-haspopup={owner ? "dialog" : undefined}
                       onClick={() => {
                         buzz.tap();
-                        setSelectedRank({ rank, position: i + 1 });
+                        if (owner) setSelectedRank({ rank, position: i + 1 });
+                        else onProfile!(rank.key);
                       }}
                     />
                   )}
@@ -218,6 +219,9 @@ export function LeaderboardPage({ state, demo, onBack }: { state: RegisterState;
           <ol start={4} className={styles.rankList} aria-label="Remaining ranks" role="list">
             {rows.slice(3).map((rank, i) => (
               <li className={styles.rankRow} key={rank.key} ref={rank.me ? myRow : undefined} tabIndex={rank.me ? -1 : undefined}>
+                {board === "people" && onProfile && (
+                  <button type="button" className={styles.rankDetailsButton} aria-label={`Open ${rank.label}’s profile`} onClick={() => { buzz.tap(); onProfile(rank.key); }} />
+                )}
                 <span className={styles.rowPosition}><span className="sr-only">Rank </span>{i + 4}</span>
                 <div className={styles.rowPortrait}><RankPortrait rank={rank} board={board} /></div>
                 <p className={styles.rowName}>{rank.label}{rank.me && <span className={styles.you}> · you</span>}</p>
@@ -242,6 +246,11 @@ export function LeaderboardPage({ state, demo, onBack }: { state: RegisterState;
           <p className="label">Rank {selectedRank.position} · {period}</p>
           <p className="strong">{score(selectedRank.rank)} in sales</p>
           {details(selectedRank.rank).map((detail) => <p key={detail}>{detail}</p>)}
+          {board === "people" && onProfile && (
+            <button type="button" className="btn secondary block" onClick={() => onProfile(selectedRank.rank.key)}>
+              Open profile
+            </button>
+          )}
         </Sheet>
       )}
 

@@ -10,6 +10,7 @@ import { SettingsScreen, type SettingsPage, type EditorProps } from "./settings"
 import { RecipesScreen, type RecipesPage } from "./recipes";
 import { ScheduleScreen } from "./schedule";
 import { LeaderboardPage } from "./leaderboard";
+import { ProfilePage } from "./profile";
 import { captureScreen, HistoryScreen, restoreScreen, useScreenHistory } from "./screen-history";
 import { Account, AccountLinkError, AccountSwitcher, Setup, type AccountEntry } from "./account";
 import { BusinessMark, BusinessSwitcher, initialsOf } from "./businesses";
@@ -68,7 +69,8 @@ type Screen =
   | { tab: "sales"; focus?: SalesFocus }
   | { tab: "schedule"; leaderboard?: boolean; shared?: { bookingId: string | null } }
   | { tab: "settings"; page?: SettingsPage }
-  | { tab: "recipes"; page?: RecipesPage };
+  | { tab: "recipes"; page?: RecipesPage }
+  | { tab: "profile"; memberId: string };
 
 const SELL: Screen = { tab: "sell" };
 
@@ -86,6 +88,7 @@ function isTabHome(screen: Screen) {
     case "sell":
       return true;
     case "add-business":
+    case "profile":
       return false;
   }
 }
@@ -105,6 +108,7 @@ function screenName(screen?: Screen) {
   if (screen.tab === "schedule") return screen.leaderboard ? "leaderboard" : "shifts";
   if (screen.tab === "shift") return screen.openingId ? "open till" : "till";
   if (screen.tab === "add-business") return "add a business";
+  if (screen.tab === "profile") return "profile";
   return screen.tab === "sell" ? "selling" : "sales";
 }
 type UndoNotice = {
@@ -1151,7 +1155,9 @@ export function Workspace() {
           page = <Setup adding onSave={addBusiness} onSignOut={back} />;
           break;
         case "schedule":
-          page = screen.leaderboard ? <LeaderboardPage state={state} demo={demo} onBack={back} /> : (
+          page = screen.leaderboard ? (
+            <LeaderboardPage state={state} demo={demo} onBack={back} onProfile={(memberId) => open({ tab: "profile", memberId })} />
+          ) : (
             <ScheduleScreen
               state={state} online={online} demo={demo} sharedSchedule={screen.shared ?? null}
               onAction={owner} onSaved={setToast} onSales={onSales}
@@ -1178,6 +1184,17 @@ export function Workspace() {
               onAction={owner} onSignIn={openLogin} onSignOut={() => setConfirmSignOut(true)}
               onBusinesses={() => setSwitching(entry.id)}
               onAccounts={!demo && accountsEnabled ? () => setPickingAccount(true) : undefined}
+              onProfile={(memberId) => open({ tab: "profile", memberId })}
+            />
+          );
+          break;
+        case "profile":
+          page = (
+            <ProfilePage
+              state={state} demo={demo} memberId={screen.memberId}
+              onBack={back} backLabel={backLabel}
+              onAction={owner} onSaved={setToast}
+              onShifts={() => go("schedule")}
             />
           );
           break;

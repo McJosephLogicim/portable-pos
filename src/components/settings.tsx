@@ -13,6 +13,7 @@ import {
   Users,
   UserRound,
   IdCard,
+  Medal,
   Coins,
   Percent,
   Store,
@@ -100,6 +101,8 @@ export interface SettingsProps extends EditorProps {
   /** Opens the list of businesses to switch to or add. */
   onBusinesses: () => void;
   onAccounts?: () => void;
+  /** Opens someone's profile: shifts, streak, badges and activity. */
+  onProfile?: (memberId: string) => void;
 }
 
 const countText = (n: number) => (n ? String(n) : "None");
@@ -1312,6 +1315,14 @@ function ProfileCard(props: SettingsProps) {
           see it, change it or remove it.
         </Explain>
       </div>
+      {props.onProfile && (
+        <Row
+          icon={<Medal size={18} strokeWidth={1.8} />}
+          title="Your profile"
+          description="Streak, badges and activity"
+          onClick={() => props.onProfile!(me.memberId)}
+        />
+      )}
       <Row
         icon={<IdCard size={18} strokeWidth={1.8} />}
         title="Staff details"
