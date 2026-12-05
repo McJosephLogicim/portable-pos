@@ -549,9 +549,22 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
 }
 
 .badgeLine {
-  margin: 2px 0 0;
-  color: var(--board-muted);
-  font-size: clamp(10.5px, 3vw, 12px);
-  font-weight: 560;
-  letter-spacing: 0.01em;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+.marks {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rowDetails p {
+  margin: 0;
+}
+.rowDetails .marks {
+  margin-top: 4px;
 }
