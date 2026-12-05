@@ -371,3 +371,39 @@
   position: absolute;
   inset-inline-end: 0;
 }
+
+/* An opened part of the bulk shift edit: sits under its row, with the row's divider left out. */
+.bulkPart {
+  padding: 2px 0 16px;
+}
+:global(.card-list) > .bulkPart {
+  border-top: 0;
+}
+.bulkPart :global(.list-row) {
+  min-height: 52px;
+  padding: 6px 0;
+}
+
+.selectSuggest {
+  justify-self: start;
+  align-self: flex-start;
+  margin: -4px 0 4px 2px;
+}
+
+.bulkChange {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+/* "4 shifts" and Select, just above the list they act on. */
+.listHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  margin: -4px 0 -6px;
+  padding-left: 8px;
+}
+.listHead :global(.select-toggle) {
+  margin-right: -6px;
+}

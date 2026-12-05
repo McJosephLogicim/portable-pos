@@ -2046,6 +2046,10 @@ button.list-row:not(.sell-option):active {
 .cal-day.mine .cal-num {
   font-weight: 650;
 }
+/* In Select mode, days that hold picked shifts get a soft fill. */
+.cal-day.picked .cal-num {
+  background: var(--surface-muted);
+}
 .cal-day[aria-selected="true"] .cal-num {
   background: var(--ink);
   color: #fff;
@@ -2090,6 +2094,12 @@ button.booking-body:active {
 .card.booking.past {
   background: rgb(255 255 255 / 0.6);
 }
+.card.booking.picked {
+  box-shadow: var(--shadow-card), inset 0 0 0 1.5px var(--accent-ring);
+}
+.booking-body > .tick {
+  align-self: center;
+}
 .booking-meta {
   flex-wrap: wrap;
 }
@@ -2130,6 +2140,7 @@ button.booking-body:active {
   .booking-time > .label::before { content: "– "; }
   .booking-body > .grow { grid-area: details; }
   .booking-body > .pill { grid-area: status; justify-self: end; }
+  .booking-body > .tick { grid-area: status; justify-self: end; }
 }
 
 /* places */

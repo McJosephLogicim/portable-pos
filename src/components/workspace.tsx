@@ -47,7 +47,7 @@ import { demoAction, demoBootstrap, DEMO, type Opening, type OwnerAction } from 
 import type { SplitInput } from "@/lib/domain";
 import { offlineProblem, prepareOffline } from "@/lib/service-worker";
 import { LoginExpired, loginDeadline } from "@/lib/login-session";
-import { commandBase, digest, exitsRegister } from "@/lib/offline-command";
+import { commandBase, commandBookingIds, digest, exitsRegister } from "@/lib/offline-command";
 import { documentCommandPhotos, privateCommandPhotos } from "@/lib/booth-photos";
 import { isOnShift } from "@/lib/team";
 import { staffDetailsDone } from "@/lib/staff-details";
@@ -1312,8 +1312,8 @@ export function Workspace() {
             const data = await api(registerKey(parseKey(key).userId, review.request.businessId), { action: "bootstrap", deviceId: review.request.deviceId, till: review.request.till });
             if (!data.me?.owner || data.business?.id !== review.request.businessId) throw Error("Only the business owner can resolve this change.");
             const command = review.request.command;
-            const bookingId = (command.booking as { id?: string } | undefined)?.id ?? command.bookingId;
-            const latest = commandBase(String(command.action), data.business, data.menu, data.organizers ?? [], data.bookings?.find((b) => b.id === bookingId));
+            const latest = commandBase(String(command.action), data.business, data.menu, data.organizers ?? [],
+              commandBookingIds(command).map((id) => data.bookings?.find((b) => b.id === id)));
             if (latest === undefined) throw Error("Reopen the affected record to review the latest version.");
             return { before: await digest(latest), latest, saved: command };
           }} onRetry={async (pin, before) => {
