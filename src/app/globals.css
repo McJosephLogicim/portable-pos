@@ -4081,3 +4081,9 @@ html {
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
+
+/* A person's photo or name opens their profile. */
+.avatar[data-link],
+[data-link] {
+  cursor: pointer;
+}

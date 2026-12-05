@@ -69,7 +69,7 @@ test("only the person and the owners see staff details and ID photos", {
   assert.ok(asKim.teamRoster!.every((m) => !("details" in m)));
   await assert.rejects(
     runCommand({ ...kim, businessId }, { action: "profile", memberId: saved.me!.memberId, details: full }),
-    /PIN|owner/,
+    /your own profile/,
   );
 
   const asOwner = await runCommand(owner, { action: "bootstrap" });
@@ -78,6 +78,10 @@ test("only the person and the owners see staff details and ID photos", {
   // Owners can read them, but only the person edits their own.
   await assert.rejects(
     runCommand(owner, { action: "profile", memberId: beaRow.id, details: { ...full, phone: "0918 000 0000" }, pin }),
-    /your own staff details/,
+    /your own profile/,
   );
+  // The same goes for their name and photo, and for owners renaming a joined teammate.
+  await assert.rejects(runCommand(owner, { action: "profile", memberId: beaRow.id, name: "Bea Renamed", pin }), /your own profile/);
+  await assert.rejects(runCommand(owner, { action: "profile", memberId: beaRow.id, photo: null, pin }), /your own profile/);
+  await assert.rejects(runCommand(owner, { action: "member", memberId: beaRow.id, name: "Bea Renamed", rate: 0, pin }), /their own name/);
 });

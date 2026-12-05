@@ -83,7 +83,7 @@ import { DrawerDifference, ShiftList, useBookingExpenses, useBookingSales, useSh
 import { shiftCurrency } from "./receipt";
 import { ReportSheet } from "./report";
 import { CopyButton } from "./share";
-import { Avatar, RolePicker } from "./team";
+import { Avatar, PersonName, RolePicker } from "./team";
 import { buzz, centerOf, ConfirmSheet, EmptyRow, EmptyState, errorText, Explain, formatMoney, Money, MoneyField, progressStyle, Sheet, useCelebrate, usePin } from "./ui";
 import styles from "./operations.module.css";
 
@@ -271,7 +271,7 @@ function PersonPicker({
                 setRole(rolesOf(roleHint ?? "cashier"));
               }}
             >
-              <Avatar id={m.id} name={m.name} dim={!m.joined} />
+              <Avatar id={m.id} name={m.name} dim={!m.joined} link={false} />
               <span className="grow stack">
                 <span className="ellipsis">{m.id === myMemberId ? m.name + " (you)" : m.name}</span>
                 <span className="label">
@@ -701,7 +701,7 @@ function BookingSheet({
                   <Avatar id={s.memberId} name={s.name} />
                   <span className="grow stack">
                     <span className="ellipsis">
-                      {s.memberId === me.memberId ? s.name + " (you)" : s.name}
+                      <PersonName id={s.memberId} name={s.name}>{s.memberId === me.memberId ? s.name + " (you)" : s.name}</PersonName>
                     </span>
                     <span className="label">
                       {shiftRoleNames[s.role]}
@@ -795,7 +795,7 @@ function BookingSheet({
               <div className="list-row" key={s.memberId}>
                 <Avatar id={s.memberId} name={s.name} />
                 <span className="grow stack">
-                  <span className="ellipsis">{s.memberId === me.memberId ? s.name + " (you)" : s.name}</span>
+                  <span className="ellipsis"><PersonName id={s.memberId} name={s.name}>{s.memberId === me.memberId ? s.name + " (you)" : s.name}</PersonName></span>
                   <span className="label">{shiftRoleNames[s.role]}</span>
                 </span>
                 <Money value={(s.salary ?? 0) + (p.hit ? b.incentive : 0)} currency={currency} className="end" />
@@ -1336,7 +1336,7 @@ export function BookingEditor({
             </div>
             {d.staff.map((s) => (
               <button type="button" className="list-row" key={s.memberId} onClick={() => setStaffing(s.memberId)}>
-                <Avatar id={s.memberId} name={s.name} />
+                <Avatar id={s.memberId} name={s.name} link={false} />
                 <span className="grow stack">
                   <span className="ellipsis">{s.name}</span>
                   <span className="label ellipsis">

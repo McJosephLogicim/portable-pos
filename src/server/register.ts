@@ -104,8 +104,8 @@ export async function runCommand(
     ensure(access, "Create your business first.", 404);
     actor.businessId = access.business.id;
     // Taking yourself off a shift needs no PIN. Taking someone else off does.
-    const others = cmd.action === "profile" ? cmd.memberId && cmd.memberId !== access.member.id : true;
-    if (!selfAction || (cmd.action === "profile" ? others : cmd.memberId !== access.member.id)) {
+    // Your own profile needs no PIN, and nobody else's can be changed at all (checked below).
+    if (!selfAction || (cmd.action !== "profile" && cmd.memberId !== access.member.id)) {
       const pin = "pin" in cmd ? cmd.pin : undefined;
       ensure(pin, "Enter the owner PIN.", 403);
       await verifyPin(access.business.id, pin);
@@ -518,14 +518,9 @@ export async function runCommand(
         .where(inArray(shifts.id, rows.map((r) => r.id)));
     } else if (cmd.action === "profile") {
       const target = cmd.memberId ?? member.id;
-      ensure(target === member.id || me.owner, "Only the owner can change someone else's profile.", 403);
-      ensure(!cmd.details || target === member.id, "Only you can change your own staff details.", 403);
+      // Name, photo and staff details belong to the person: nobody else edits them, owners included.
+      ensure(target === member.id, "Only you can change your own profile.", 403);
       ensure(cmd.photo !== undefined || cmd.name || cmd.details, "Nothing to change.");
-      if (cmd.name && target !== member.id) {
-        const [profile] = await tx.select({ userId: members.userId, name: members.name }).from(members)
-          .where(and(eq(members.id, target), eq(members.businessId, business.id)));
-        ensure(profile?.userId !== business.ownerId || cmd.name === profile.name, "Only the primary owner can change their name.", 403);
-      }
       await tx
         .update(members)
         .set({

@@ -190,7 +190,7 @@ export function applyPlan(plan: Plan, me: Me, cmd: PlanCommand, now = Date.now()
       const member = members.find((m) => m.id === cmd.memberId);
       check(member, "That person left the team.", 404);
       const name = cmd.name?.trim() ?? member.name;
-      check(!member.primaryOwner || member.id === me.memberId || name === member.name, "Only the primary owner can change their name.", 403);
+      check(!member.joined || member.id === me.memberId || name === member.name, "Only they can change their own name.", 403);
       const owner = cmd.owner ?? member.owner;
       if (owner !== member.owner) {
         check(member.joined, "They must accept the invitation before you can change their access.");

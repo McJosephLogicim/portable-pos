@@ -242,7 +242,7 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
               }}
             />
           ) : (
-            <Avatar id={memberId} name={name} large />
+            <Avatar id={memberId} name={name} large link={false} />
           )}
         </div>
         {self ? (
