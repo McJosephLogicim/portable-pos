@@ -389,6 +389,7 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
 }
 
 .rankRow {
+  position: relative;
   --row-avatar-size: clamp(38px, 12.3vw, 48px);
   display: grid;
   grid-template-columns: minmax(23px, auto) var(--row-avatar-size) minmax(0, 1fr) fit-content(38%);
