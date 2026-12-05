@@ -425,7 +425,7 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
           )}
           {editing && (
             <MemberSheet
-              key={editing === "new" ? "new" : editing.id}
+              key={editing === "new" ? "new" : "member-" + editing.id}
               member={editing === "new" ? undefined : editing}
               canChangeName={canChangeName}
               canChangeAccess={editing !== "new" && editing.joined && !editing.primaryOwner && editing.id !== props.state.me?.memberId}
@@ -468,7 +468,7 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
           )}
           {detailsMember && (
             <StaffDetailsSheet
-              key={detailsMember.id}
+              key={"details-" + detailsMember.id}
               timeZone={business.timeZone}
               self={detailsMember.id === me?.memberId}
               name={detailsMember.name}
