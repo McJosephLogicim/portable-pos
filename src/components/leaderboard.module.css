@@ -259,8 +259,7 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
   color: var(--board-ink);
 }
 .categoryIcon {
-  border-radius: 0;
-  mask: var(--item-squircle) center / 100% 100% no-repeat;
+  border-radius: 50%;
 }
 
 .portrait > :global(.avatar) {
@@ -373,6 +372,24 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
 
 .placement[data-place="1"] .score {
   font-size: clamp(20px, 6.2vw, 27px);
+}
+
+.detail {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--board-muted);
+  font-size: clamp(12px, 3.4vw, 14px);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sheet facts: the value sits at the end and wraps instead of pushing the sheet sideways. */
+.fact {
+  min-width: 0;
+  max-width: 62%;
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 
 .shifts {
@@ -567,4 +584,9 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
 }
 .rowDetails .marks {
   margin-top: 4px;
+}
+
+/* No chevrons in these totals, so the amounts end where the cards above and below end. */
+.flushRows :global(.list-row) {
+  padding-inline-end: 0;
 }
