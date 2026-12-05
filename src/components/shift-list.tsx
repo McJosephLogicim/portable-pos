@@ -5,6 +5,7 @@ import { shiftName } from "@/lib/shift-name";
 import type { Booking, RegisterState, Shift } from "@/lib/types";
 import { shiftCurrency } from "./receipt";
 import { Avatar } from "./team";
+import { SelectTick, useSelectPress, type RecordSelection, type RowSelect } from "./records";
 import { EmptyState, formatMoney, Money } from "./ui";
 
 export function useShiftFormats(timeZone: string) {
@@ -74,7 +75,7 @@ export function DrawerDifference({ value, currency }: { value: number; currency:
 type ShiftEntry = Booking | Shift;
 type ShiftFilter = "day" | "open" | "mine";
 
-function ShiftCard({ entry, booking, till, state, sales, expenses, onOpen }: {
+function ShiftCard({ entry, booking, till, state, sales, expenses, onOpen, select }: {
   entry: ShiftEntry;
   booking?: Booking;
   till?: Shift;
@@ -82,8 +83,11 @@ function ShiftCard({ entry, booking, till, state, sales, expenses, onOpen }: {
   sales?: number;
   expenses?: number;
   onOpen: () => void;
+  select?: RowSelect;
 }) {
   const business = state.business!;
+  const press = useSelectPress(select, onOpen);
+  const picking = press.selecting;
   const { time } = useShiftFormats(business.timeZone);
   const scheduled = "startsAt" in entry;
   const title = shiftName(booking ?? entry, state);
@@ -98,8 +102,8 @@ function ShiftCard({ entry, booking, till, state, sales, expenses, onOpen }: {
   const profit = scheduled && closed && sales !== undefined ? bookingProfit({ ...entry, sales, expenses }) : null;
   const currency = shiftCurrency(till, business);
   return (
-    <article className={"card booking" + (closed ? " past" : "")}>
-      <button type="button" className="booking-body" onClick={onOpen} aria-haspopup="dialog">
+    <article className={"card booking" + (closed ? " past" : "") + (picking && select!.picked ? " picked" : "")}>
+      <button type="button" className="booking-body" aria-haspopup={picking ? undefined : "dialog"} {...press.props}>
         <span className="booking-time">
           <span className="strong">{time.format(new Date(start))}</span>
           {end && <span className="label">{time.format(new Date(end))}</span>}
@@ -134,19 +138,20 @@ function ShiftCard({ entry, booking, till, state, sales, expenses, onOpen }: {
             </span>
           )}
         </span>
-        {profit && (
+        {picking && <SelectTick on={select!.picked} />}
+        {!picking && profit && (
           <span className={"pill" + (profit.net >= 0 ? " good" : " bad")}>
             {profit.net >= 0 ? "+" : "−"}{formatMoney(Math.abs(profit.net), business.currency)}
           </span>
         )}
-        {running && <span className="pill good">Started</span>}
-        {!running && !closed && open > 0 && !mine && <span className="pill">Open</span>}
+        {!picking && running && <span className="pill good">Started</span>}
+        {!picking && !running && !closed && open > 0 && !mine && <span className="pill">Open</span>}
       </button>
     </article>
   );
 }
 
-export function ShiftList({ entries, state, filter = "day", showDates, salesOf, onOpen, emptyAction, showCalendarObject }: {
+export function ShiftList({ entries, state, filter = "day", showDates, salesOf, onOpen, emptyAction, showCalendarObject, select }: {
   entries: ShiftEntry[];
   state: RegisterState;
   filter?: ShiftFilter;
@@ -155,6 +160,8 @@ export function ShiftList({ entries, state, filter = "day", showDates, salesOf, 
   onOpen: (id: string) => void;
   emptyAction?: ReactNode;
   showCalendarObject?: boolean;
+  /** Lets the owner hold a shift, or tap Select, to pick several. */
+  select?: RecordSelection;
 }) {
   const business = state.business!;
   const zone = business.timeZone;
@@ -186,6 +193,7 @@ export function ShiftList({ entries, state, filter = "day", showDates, salesOf, 
                 sales={scheduled ? salesOf?.(entry) : undefined}
                 expenses={scheduled ? expensesOf(entry) : undefined}
                 onOpen={() => onOpen(entry.id)}
+                select={select && scheduled ? select.row(entry.id) : undefined}
               />
             </div>
           );

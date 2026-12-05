@@ -1,7 +1,7 @@
 import { readOfflineCommand } from "./offline-command";
 import { checkClosingNeeds } from "../lib/closing-needs";
 import { reopenShift, reopenShiftProblem } from "../lib/reopen-shift";
-import { commandBase, digest } from "../lib/offline-command";
+import { commandBase, commandBookingIds, digest } from "../lib/offline-command";
 import { isDeepStrictEqual } from "node:util";
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { adjustTillCount } from "../lib/till-counts";
@@ -190,11 +190,12 @@ export async function runCommand(
         return result;
       }
       const business = access.business;
-      const bookingId = cmd.action === "booking" ? cmd.booking.id : cmd.action === "deleteBooking" ? cmd.bookingId : undefined;
-      const [booking] = bookingId ? await tx.select().from(bookings)
-        .where(and(eq(bookings.businessId, business.id), eq(bookings.id, bookingId))) : [];
+      const bookingIds = commandBookingIds(cmd);
+      const rows = bookingIds.length ? await tx.select().from(bookings)
+        .where(and(eq(bookings.businessId, business.id), inArray(bookings.id, bookingIds))) : [];
+      const found = new Map(rows.map((row) => [row.id, presentBooking(row)]));
       const base = commandBase(cmd.action, { ...business, settings: business.settings ?? defaultSettings(business.currency) },
-        business.menu, business.organizers, booking && presentBooking(booking));
+        business.menu, business.organizers, bookingIds.map((id) => found.get(id)));
       if (base !== undefined) ensure(request.before === await digest(base),
         "Someone edited this business while you were offline. Review the latest version and reapply your change.", 409);
     }

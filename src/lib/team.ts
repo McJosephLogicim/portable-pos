@@ -43,6 +43,9 @@ export type PlanCommand =
   | { action: "restoreBooking"; booking: BookingInput }
   | { action: "bulkBookings"; bookings: BookingInput[] }
   | { action: "deleteBooking"; bookingId: string }
+  /** Several shifts changed at once from Select mode. Each must already be on the schedule. */
+  | { action: "editBookings"; bookings: BookingInput[] }
+  | { action: "deleteBookings"; bookingIds: string[] }
   | {
       action: "assign";
       bookingId: string;
@@ -65,6 +68,8 @@ export const planActions = [
   "restoreBooking",
   "bulkBookings",
   "deleteBooking",
+  "editBookings",
+  "deleteBookings",
   "assign",
   "leave",
   "join",
@@ -261,6 +266,36 @@ export function applyPlan(plan: Plan, me: Me, cmd: PlanCommand, now = Date.now()
       }
       return next;
     }
+    case "editBookings": {
+      check(cmd.bookings.length >= 1, "Pick at least one shift.");
+      check(cmd.bookings.length <= 120, "Change up to 120 shifts at a time.");
+      check(new Set(cmd.bookings.map((b) => b.id)).size === cmd.bookings.length, "A shift is in the list twice.");
+      let next = plan;
+      for (const input of cmd.bookings) {
+        const old = find(input.id);
+        // A shift that started keeps its times; its till and records already use them.
+        check(
+          Date.parse(old.startsAt) > now || (old.startsAt === input.startsAt && old.endsAt === input.endsAt),
+          "Shifts that already started keep their times.",
+          409,
+        );
+        const booking: Booking = {
+          ...input,
+          staff: staffFrom(input.staff, members),
+          ...(old.sales !== undefined ? { sales: old.sales } : {}),
+        };
+        checkBooking(booking, members, Date.parse(old.startsAt) <= now);
+        next = { ...next, bookings: next.bookings.map((b) => (b.id === booking.id ? booking : b)) };
+      }
+      return next;
+    }
+    case "deleteBookings": {
+      check(cmd.bookingIds.length >= 1, "Pick at least one shift.");
+      check(cmd.bookingIds.length <= 120, "Delete up to 120 shifts at a time.");
+      const gone = new Set(cmd.bookingIds);
+      for (const id of gone) find(id);
+      return { ...plan, bookings: plan.bookings.filter((b) => !gone.has(b.id)) };
+    }
     case "deleteBooking": {
       find(cmd.bookingId);
       return { ...plan, bookings: plan.bookings.filter((b) => b.id !== cmd.bookingId) };
@@ -322,7 +357,8 @@ export function applyPlan(plan: Plan, me: Me, cmd: PlanCommand, now = Date.now()
 /** Ids of the bookings a command reads or writes. */
 export function bookingIds(cmd: PlanCommand): string[] {
   if (cmd.action === "booking" || cmd.action === "restoreBooking") return [cmd.booking.id];
-  if (cmd.action === "bulkBookings") return cmd.bookings.map((b) => b.id);
+  if (cmd.action === "bulkBookings" || cmd.action === "editBookings") return cmd.bookings.map((b) => b.id);
+  if (cmd.action === "deleteBookings") return cmd.bookingIds;
   if ("bookingId" in cmd) return [cmd.bookingId];
   return [];
 }

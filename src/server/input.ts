@@ -311,6 +311,12 @@ export const planCommand = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("deleteBooking"), bookingId: z.uuid(), pin: ownerPin }),
   z.object({
+    action: z.literal("editBookings"),
+    bookings: z.array(booking).min(1).max(120),
+    pin: ownerPin,
+  }),
+  z.object({ action: z.literal("deleteBookings"), bookingIds: z.array(z.uuid()).min(1).max(120), pin: ownerPin }),
+  z.object({
     action: z.literal("assign"),
     bookingId: z.uuid(),
     memberId: z.uuid(),

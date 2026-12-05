@@ -79,6 +79,8 @@ import { ShiftExpensesSheet, expenseTeammates } from "./expenses";
 import { LiquidSegments } from "./liquid-segments";
 import type { SalesFocus } from "./sales";
 import { LocationPicker, MapPreview, mapsLink } from "./places";
+import { andText, plural, RecordSelectBar, RecordSelectToggle, useRecordSelect } from "./records";
+import { ShiftBulkEditSheet } from "./shift-bulk-edit";
 import { DrawerDifference, ShiftList, useBookingExpenses, useBookingSales, useShiftFormats } from "./shift-list";
 import { shiftCurrency } from "./receipt";
 import { ReportSheet } from "./report";
@@ -124,7 +126,7 @@ function MonthCalendar({
   month: string; // YYYY-MM-01
   selected: string;
   today: string;
-  marks: Map<string, { count: number; open: boolean; mine: boolean }>;
+  marks: Map<string, { count: number; open: boolean; mine: boolean; picked?: number }>;
   onMonth: (month: string) => void;
   onSelect: (day: string) => void;
 }) {
@@ -178,13 +180,14 @@ function MonthCalendar({
                 "cal-day " + styles.calendarDay +
                 (outside ? " outside" : "") +
                 (day === today ? " today" : "") +
-                (mark?.mine ? " mine" : "")
+                (mark?.mine ? " mine" : "") +
+                (mark?.picked ? " picked" : "")
               }
               aria-pressed={day === selected}
               aria-current={day === today ? "date" : undefined}
               aria-label={
                 plainDay(day, { weekday: "long", month: "long", day: "numeric" }) +
-                (mark ? `, ${mark.count} ${mark.count === 1 ? "shift" : "shifts"}${mark.open ? ", open seats" : ""}` : "")
+                (mark ? `, ${mark.count} ${mark.count === 1 ? "shift" : "shifts"}${mark.open ? ", open seats" : ""}${mark.picked ? `, ${mark.picked} selected` : ""}` : "")
               }
               onClick={() => onSelect(day)}
               onKeyDown={(event) => {
@@ -216,7 +219,7 @@ function MonthCalendar({
 
 /* ---------- people ---------- */
 
-function PersonPicker({
+export function PersonPicker({
   team,
   myMemberId,
   currency,
@@ -1027,7 +1030,7 @@ const same = (a: string, b: string) => a.trim().toLocaleLowerCase() === b.trim()
  * Turns the typed organizer and event into tags. Names already on the list are reused;
  * new ones are added to it.
  */
-function resolveOrganizer(list: Organizer[], d: Pick<Draft, "organizer" | "event">, booking?: Booking) {
+export function resolveOrganizer(list: Organizer[], d: Pick<Draft, "organizer" | "event">, booking?: Booking) {
   let organizers = list;
   const ids = () => organizers.flatMap((o) => [o.id, ...o.events.map((e) => e.id)]);
   const name = d.organizer.trim().slice(0, 80);
@@ -1854,6 +1857,7 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
   const [sharing, setSharing] = useState(false);
   const [openId, setOpenId] = useState<string | null>(sharedSchedule?.bookingId ?? null);
   const [editing, setEditing] = useState<"new" | "bulk" | null>(null);
+  const withPin = usePin();
   const bookings = useMemo(
     () => [...(state.bookings ?? [])].sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
     [state.bookings],
@@ -1861,19 +1865,27 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
   const salesOf = useBookingSales(state, demo);
   const expensesOf = useBookingExpenses(state);
   const closedBookings = useMemo(() => new Set(state.shifts.filter((shift) => shift.closedAt).map((shift) => shift.bookingId)), [state.shifts]);
+  const select = useRecordSelect(me?.owner ? bookings.map((b) => b.id) : []);
+  const [bulkEdit, setBulkEdit] = useState(false);
+  // Shifts whose till opened (still open, or closed) keep their time, place and people.
+  const runningTills = useMemo(() => new Set(
+    [...state.shifts, ...(state.shift ? [state.shift] : [])].filter((s) => !s.closedAt && s.bookingId).map((s) => s.bookingId!),
+  ), [state.shifts, state.shift]);
+  const tillBookings = useMemo(() => new Set([...runningTills, ...[...closedBookings].filter(Boolean) as string[]]), [runningTills, closedBookings]);
 
   const marks = useMemo(() => {
-    const map = new Map<string, { count: number; open: boolean; mine: boolean }>();
+    const map = new Map<string, { count: number; open: boolean; mine: boolean; picked?: number }>();
     for (const b of bookings) {
       const day = dayOf(b.startsAt, zone);
       const m = map.get(day) ?? { count: 0, open: false, mine: false };
       m.count++;
       if (!b.tillClosed && !closedBookings.has(b.id) && seatsOpen(b) > 0 && Date.parse(b.endsAt) > Date.now()) m.open = true;
       if (b.staff.some((s) => s.memberId === me?.memberId)) m.mine = true;
+      if (select.picked.includes(b.id)) m.picked = (m.picked ?? 0) + 1;
       map.set(day, m);
     }
     return map;
-  }, [bookings, closedBookings, zone, me?.memberId]);
+  }, [bookings, closedBookings, zone, me?.memberId, select.picked]);
 
   const upcoming = bookings.filter((b) => Date.parse(b.endsAt) > Date.now());
   const openSeats = upcoming.filter((b) => !b.tillClosed && !closedBookings.has(b.id) && seatsOpen(b) > 0 && !b.staff.some((s) => s.memberId === me?.memberId));
@@ -1896,7 +1908,10 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
           <h1 className="headline">Shifts</h1>
           <Explain title="Shifts" label="How shifts work">
             {me?.owner ? (
-              <p>Use Add to schedule a shift or a series. The trophy opens the leaderboard.</p>
+              <>
+                <p>Use Add to schedule a shift or a series. The trophy opens the leaderboard.</p>
+                <p>To change or delete several shifts at once, tap Select above the list, or hold a shift.</p>
+              </>
             ) : (
               <p>Your shifts and who works with you. The trophy opens the leaderboard.</p>
             )}
@@ -1932,7 +1947,7 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
         </button>
       </div>
 
-      {me?.owner && monthDone.length > 0 ? (
+      {select.on ? null : me?.owner && monthDone.length > 0 ? (
         <div className="hero stack gap-8">
           <span className="hero-label">
             {plainDay(month, { month: "long" })} so far · {monthDone.length} {monthDone.length === 1 ? "shift" : "shifts"}
@@ -1975,6 +1990,12 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
           { value: "mine", label: mineNext.length ? `Mine · ${mineNext.length}` : "Mine" },
         ]}
       />
+      {me?.owner && (list.length > 0 || select.on) && (
+        <div className={styles.listHead}>
+          <span className="label" aria-hidden="true">{plural(list.length, "shift")}</span>
+          <RecordSelectToggle select={select} />
+        </div>
+      )}
       <ShiftList
         entries={list}
         state={state}
@@ -1986,7 +2007,61 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
         showDates={filter !== "day"}
         salesOf={salesOf}
         onOpen={setOpenId}
+        select={me?.owner ? select : undefined}
       />
+      {select.on && (() => {
+        const picked = bookings.filter((b) => select.picked.includes(b.id));
+        const running = picked.filter((b) => runningTills.has(b.id));
+        // When every pick is one event, offer the rest of that event's upcoming shifts.
+        const event = picked[0]?.event;
+        const sameEvent = event && picked.every((b) => b.event?.id === event.id) &&
+          bookings.filter((b) => b.event?.id === event.id && !select.picked.includes(b.id) && Date.parse(b.endsAt) > Date.now());
+        return (
+          <RecordSelectBar
+            select={select}
+            shown={list.map((b) => b.id)}
+            noun="shift"
+            removeText="Delete"
+            removeBlocked={running.length > 0 && `Close the till on ${andText(running.map(bookingTitle), 2)} first, or unselect it.`}
+            suggest={sameEvent && sameEvent.length > 0 && (
+              <button
+                type="button"
+                className={"btn ghost small " + styles.selectSuggest}
+                onClick={() => {
+                  buzz.tap();
+                  select.set([...select.picked, ...sameEvent.map((b) => b.id)]);
+                }}
+              >
+                <Plus size={15} /> Add {plural(sameEvent.length, "more " + event.name + " shift")}
+              </button>
+            )}
+            onEdit={() => setBulkEdit(true)}
+            removeDetail={(ids) => {
+              const gone = bookings.filter((b) => ids.includes(b.id));
+              const people = [...new Set(gone.flatMap((b) => b.staff.map((s) => s.name)))];
+              return `${plural(gone.length, "shift")} will come off everyone's schedule.` +
+                (people.length ? ` ${andText(people, 3)} ${people.length === 1 ? "is" : "are"} on ${gone.length === 1 ? "it" : "them"}.` : "");
+            }}
+            onRemove={async (ids) => {
+              const done = await withPin((pin) => props.onAction({ action: "deleteBookings", bookingIds: ids, pin }));
+              if (done) props.onSaved("Deleted " + plural(ids.length, "shift"));
+              return done;
+            }}
+          />
+        );
+      })()}
+      {bulkEdit && (
+        <ShiftBulkEditSheet
+          bookings={bookings.filter((b) => select.picked.includes(b.id))}
+          tills={tillBookings}
+          props={props}
+          onClose={() => setBulkEdit(false)}
+          onDone={() => {
+            setBulkEdit(false);
+            select.done();
+          }}
+        />
+      )}
 
       {sharing && (
         <ShareSchedule

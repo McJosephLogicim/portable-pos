@@ -654,3 +654,26 @@ test(
     });
   },
 );
+
+test("the owner changes or deletes several shifts at once; started shifts keep their times", () => {
+  const second: Booking = { ...booking, id: "k2", startsAt: "2026-12-06T02:00:00.000Z", endsAt: "2026-12-06T10:00:00.000Z" };
+  const two: Plan = { ...plan, bookings: [booking, second] };
+  const later2 = (b: Booking) => ({ ...b, startsAt: b.startsAt.replace("T02", "T03"), quota: 900000 });
+  assert.throws(() => applyPlan(two, asBea, { action: "editBookings", bookings: [later2(booking)] }, later), /owner/);
+  const edited = applyPlan(two, asOwner, { action: "editBookings", bookings: [later2(booking), later2(second)] }, later);
+  assert.deepEqual(edited.bookings.map((b) => [b.startsAt, b.quota]), [
+    ["2026-12-05T03:00:00.000Z", 900000],
+    ["2026-12-06T03:00:00.000Z", 900000],
+  ]);
+  // Once the first shift started, its time stays; its money can still change.
+  const during = Date.parse(booking.startsAt) + 1;
+  assert.throws(() => applyPlan(two, asOwner, { action: "editBookings", bookings: [later2(booking)] }, during), /started/);
+  const fixed = applyPlan(two, asOwner, { action: "editBookings", bookings: [{ ...booking, quota: 1 }] }, during);
+  assert.equal(fixed.bookings[0].quota, 1);
+  assert.throws(() => applyPlan(two, asOwner, { action: "editBookings", bookings: [{ ...booking, id: "gone" }] }, later), /removed/);
+  assert.throws(() => applyPlan(two, asOwner, { action: "editBookings", bookings: [{ ...booking, seats: 1, staff: [
+    { memberId: "b", name: "Bea", role: "cashier" }, { memberId: "p", name: "Paolo", role: "server" },
+  ] }] }, later), /seats/);
+  assert.deepEqual(applyPlan(two, asOwner, { action: "deleteBookings", bookingIds: ["k", "k2"] }, later).bookings, []);
+  assert.throws(() => applyPlan(two, asOwner, { action: "deleteBookings", bookingIds: ["k", "nope"] }, later), /removed/);
+});
