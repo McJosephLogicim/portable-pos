@@ -274,7 +274,7 @@ export function PhotoPicker({
   const [viewing, setViewing] = useState(false);
   const title = label[0].toUpperCase() + label.slice(1);
   return (
-    <div className={"photo-pick " + size + (icon ? " icon-picker" : "")}>
+    <div className={"photo-pick " + size + (icon ? " icon-picker" : "") + (face ? " face" : "")}>
       <button
         type="button"
         className={"photo-slot" + (value ? " has" : "")}
