@@ -161,6 +161,8 @@ export type OwnerAction =
   /** Turn the team's open invite link on with a new code (replacing any old one), or off. */
   | { action: "teamLink"; on: boolean; pin?: string }
   | { action: "deleteBusiness"; businessId: string; pin: string }
+  /** The owner hands the business to a co-owner and stays on as a co-owner. */
+  | { action: "transferOwnership"; memberId: string; pin?: string }
   | ({ action: "open"; expenses?: OpeningExpense[] } & Opening)
   | { action: "link"; newShift: WalkIn }
   | { action: "linkBooking"; shiftId: string; bookingId: string }
@@ -525,6 +527,8 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       throw Error("Sign in to leave a team.");
     case "teamLink":
       throw Error("Sign in to share a team link.");
+    case "transferOwnership":
+      throw Error("Sign in to transfer ownership.");
     case "completeOnboarding":
       if (operation && state.me?.owner) return { ...state, onboardingComplete: true };
       // Demo accounts have no onboarding record.
