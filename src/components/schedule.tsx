@@ -1953,7 +1953,7 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
         onChange={setFilter}
         options={[
           { value: "day", label: selected === today ? "Today" : plainDay(selected, { weekday: "short", day: "numeric" }) },
-          { value: "open", label: openSeats.length ? `Open seats · ${openSeats.length}` : "Open seats" },
+          { value: "open", label: openSeats.length ? `Open · ${openSeats.length}` : "Open" },
           { value: "mine", label: mineNext.length ? `Mine · ${mineNext.length}` : "Mine" },
         ]}
       />
