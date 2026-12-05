@@ -64,6 +64,7 @@ test("Sales, Shifts, and the invite sheet each play their assigned clip", async 
   await page.getByRole("button", { name: "Account and settings" }).click();
   await page.getByRole("button", { name: /^Team\b/ }).click();
   await page.getByRole("button", { name: "Invite", exact: true }).click();
+  await page.getByRole("button", { name: /Invite one person/ }).click();
   const invite = page.getByRole("dialog", { name: "Invite someone" });
   await expect(invite.locator(wave)).toBeVisible();
   await expect(invite.getByRole("button", { name: "Close" })).toBeVisible();
@@ -165,6 +166,6 @@ test("Popo welcomes a teammate opening a valid invite", async ({ page }) => {
   await page.unroute("**/api/links/invite/invite42");
   await page.route("**/api/links/invite/invite42", (route) => route.fulfill({ status: 404 }));
   await page.reload();
-  await expect(page.getByRole("heading", { name: "This invite was used" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This invite link no longer works" })).toBeVisible();
   await expect(page.locator(wave)).toHaveCount(0);
 });

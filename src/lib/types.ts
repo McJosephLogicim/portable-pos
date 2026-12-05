@@ -469,6 +469,8 @@ export interface Bootstrap {
   business: Business | null;
   me?: Me | null;
   team?: Member[];
+  /** Owners only: the code in the team's open /i/ link, while it is on. */
+  teamLink?: string;
   teamRoster?: TeamRosterMember[];
   organizers?: Organizer[];
   bookings?: Booking[];
@@ -506,7 +508,8 @@ export interface RegisterState extends Bootstrap {
 /** What an /i/ or /j/ link shows before sign-in. */
 export interface LinkPreview {
   business: { name: string; logo?: string; brand?: string };
-  invite?: { name: string; owner: boolean; invitedBy?: string };
+  /** No name on the team's open link: whoever opens it joins as themselves. */
+  invite?: { name?: string; owner: boolean; invitedBy?: string };
   shift?: {
     startsAt: string;
     endsAt: string;

@@ -60,8 +60,11 @@ export const businesses = register
     // Null until the owner saves settings; read as the defaults for the currency.
     settings: jsonb().$type<Settings>(),
     organizers: jsonb().$type<Organizer[]>().default([]).notNull(),
+    // The team's open /i/ link: anyone who opens it and signs in joins as a team member.
+    // Null while the link is off. Replacing it makes the old link stop working.
+    teamInviteCode: text("team_invite_code"),
     createdAt: date("created_at").defaultNow().notNull(),
-  }, (t) => [index().on(t.ownerId)])
+  }, (t) => [index().on(t.ownerId), uniqueIndex("businesses_team_invite_code").on(t.teamInviteCode)])
   .enableRLS();
 
 export const shifts = register

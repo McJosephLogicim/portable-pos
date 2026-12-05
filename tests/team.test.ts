@@ -207,6 +207,64 @@ test("leaving a team frees future seats and preserves other business access", {
   assert.deepEqual(after.bookings!.find((b) => b.id === futureId)?.staff, []);
 });
 
+test("the open team link joins anyone as a team member until an owner replaces or turns it off", {
+  skip: !process.env.POS_TEST_DATABASE_URL && "Set POS_TEST_DATABASE_URL to a migrated local test database.",
+}, async () => {
+  process.env.DATABASE_URL = process.env.POS_TEST_DATABASE_URL;
+  const ownerUser = { id: randomUUID(), email: "boss@example.com" };
+  const coOwner = { id: randomUUID() };
+  const ana = { id: randomUUID(), email: "ana.reyes@example.com" };
+  const ben = { id: randomUUID() };
+  const invitedByEmail = { id: randomUUID(), email: "cara@example.com" };
+  const pin = "4321";
+  const setup = await runCommand(ownerUser, { action: "setup", name: "Open link stall", currency: "PHP", timeZone: "UTC", pin });
+  const businessId = setup.business!.id;
+  assert.equal(setup.teamLink, undefined);
+
+  // A co-owner can manage the link; a team member can't.
+  const coInvite = await runCommand(ownerUser, { action: "invite", name: "Co", email: "", rate: 0, pin });
+  const coRow = coInvite.team!.find((m) => m.name === "Co")!;
+  await runCommand(coOwner, { action: "acceptInvite", code: coRow.inviteCode });
+  await runCommand(ownerUser, { action: "member", memberId: coRow.id, name: "Co", rate: 0, owner: true, pin });
+  const on = await runCommand({ ...coOwner, businessId }, { action: "teamLink", on: true, pin });
+  const code = on.teamLink!;
+  assert.ok(readInviteCode(code));
+  assert.equal((await runCommand(ownerUser, { action: "bootstrap" })).teamLink, code);
+
+  const preview = await invitePreview(code);
+  assert.equal(preview?.business.name, "Open link stall");
+  assert.equal(preview?.invite?.name, undefined);
+  assert.equal(preview?.invite?.owner, false);
+
+  // Anyone who opens it joins, as a team member, and the link keeps working.
+  const joined = await runCommand(ana, { action: "acceptInvite", code });
+  assert.equal(joined.business?.id, businessId);
+  assert.equal(joined.me?.owner, false);
+  assert.equal(joined.me?.name, "Ana Reyes");
+  assert.equal(joined.teamLink, undefined);
+  await assert.rejects(runCommand({ ...ana, businessId }, { action: "teamLink", on: true, pin }), { status: 400 });
+  await runCommand(ben, { action: "acceptInvite", code });
+  // Someone already on the team just lands in it.
+  await runCommand(ana, { action: "acceptInvite", code });
+  // A pending invite for the same email is claimed, keeping the owner's name and pay.
+  await runCommand(ownerUser, { action: "invite", name: "Cara", email: "cara@example.com", rate: 50000, pin });
+  await runCommand(invitedByEmail, { action: "acceptInvite", code });
+  const team = (await runCommand(ownerUser, { action: "bootstrap" })).team!;
+  assert.equal(team.filter((m) => m.name === "Ana Reyes").length, 1);
+  assert.ok(team.some((m) => m.name === "New teammate" && m.joined && !m.owner));
+  assert.ok(team.some((m) => m.name === "Cara" && m.joined && m.rate === 50000 && !m.owner));
+
+  // Replacing it kills the old link; turning it off kills the new one.
+  const replaced = (await runCommand(ownerUser, { action: "teamLink", on: true, pin })).teamLink!;
+  assert.notEqual(replaced, code);
+  await assert.rejects(runCommand({ id: randomUUID() }, { action: "acceptInvite", code }), { status: 404 });
+  assert.equal(await invitePreview(code), null);
+  const off = await runCommand(ownerUser, { action: "teamLink", on: false, pin });
+  assert.equal(off.teamLink, undefined);
+  await assert.rejects(runCommand({ id: randomUUID() }, { action: "acceptInvite", code: replaced }), { status: 404 });
+  await assert.rejects(runCommand(ownerUser, { action: "teamLink", on: true, pin: "9999" }), /Incorrect owner PIN/);
+});
+
 test("only the primary owner can delete a business with a valid PIN and closed tills", {
   skip: !process.env.POS_TEST_DATABASE_URL && "Set POS_TEST_DATABASE_URL to a migrated local test database.",
 }, async () => {

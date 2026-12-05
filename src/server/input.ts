@@ -338,6 +338,7 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("bootstrap") }),
   z.object({ action: z.literal("deleteBusiness"), businessId: z.uuid(), pin }),
   z.object({ action: z.literal("completeOnboarding") }),
+  z.object({ action: z.literal("teamLink"), on: z.boolean(), pin }),
   z.object({
     action: z.literal("adjustTill"), deviceId: key, shiftId: z.uuid(), requestId: z.uuid(),
     change: z.discriminatedUnion("kind", [

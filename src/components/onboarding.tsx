@@ -32,7 +32,7 @@ const steps = [
   { id: "schedule", title: "Add your first shift", text: "Choose a date and time for your business’s next shift.", button: "Add a shift", image: "03-add-a-shift", pose: "plan" },
   { id: "link", title: "Connect a shift in Till", text: "Use your scheduled shift to try linking the practice till.", button: "Open Till", image: "04-connect-till", pose: "connect" },
   { id: "close", title: "Close your shift", text: "Count the practice drawer and review its closing report.", button: "Count and close", image: "05-close-a-shift", pose: "close" },
-  { id: "team", title: "Add your team", text: "Add the people who’ll work your shifts. Invite them by email or share an invite link.", button: "Add someone", image: "06-add-your-team", pose: "team" },
+  { id: "team", title: "Add your team", text: "Add the people who’ll work your shifts. Share one team link, or invite someone by email.", button: "Add someone", image: "06-add-your-team", pose: "team" },
 ] as const;
 
 type Step = (typeof steps)[number]["id"];
