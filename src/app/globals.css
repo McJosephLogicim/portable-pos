@@ -912,7 +912,7 @@ button.list-row:not(.sell-option):active {
   height: 44px;
   padding: 2px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 50%;
   background: transparent;
 }
 .account-button[aria-current="page"] {
@@ -1818,15 +1818,14 @@ button.list-row:not(.sell-option):active {
 .check-photo,
 .proof-thumb,
 .receipt-logo,
-.mark,
-.avatar:not(.seat) {
+.mark {
   mask: var(--item-squircle) center / 100% 100% no-repeat;
 }
 .account-bar[data-sell="true"] .mark,
-.sell-page :is(.photo-slot.has, .photo-full, .proof-thumb, .receipt-logo, .mark, .avatar) {
+.sell-page :is(.photo-slot.has, .photo-full, .proof-thumb, .receipt-logo, .mark) {
   mask: none;
 }
-.avatar:not(.seat), .proof-thumb, .check-photo {
+.proof-thumb, .check-photo {
   border-radius: 0;
 }
 .item-preview {
@@ -1870,11 +1869,21 @@ button.list-row:not(.sell-option):active {
 .item-preview-layer + .item-preview-layer {
   margin-left: calc(-1 * var(--preview-overlap));
 }
+/* Each layer is a flex box so photos and initials share one centre line. */
+.item-preview-layer {
+  display: flex;
+}
 /* Cut a transparent gap along the left edge of the next squircle. */
-.item-preview-layer:not(:last-child) > :is(.item-preview, .avatar) {
+.item-preview-layer:not(:last-child) > .item-preview {
   mask-image: var(--item-squircle), var(--item-squircle);
   mask-position: center, calc(var(--preview-size) - var(--preview-overlap) - 2px) center;
   mask-composite: subtract;
+}
+/* Same gap for faces, cut as a circle. */
+.item-preview-layer:not(:last-child) > .avatar {
+  --cut: calc(var(--preview-size) / 2 + 2px);
+  mask: radial-gradient(circle at calc(var(--preview-size) * 1.5 - var(--preview-overlap)) 50%, transparent calc(var(--cut) - 0.5px), #000 var(--cut));
+  box-shadow: none;
 }
 .item-preview-more {
   background: var(--line);
@@ -2647,7 +2656,12 @@ button.list-row:not(.sell-option):active:not(:disabled):not([aria-disabled="true
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+.photo-pick.face .photo-slot {
+  border-radius: 50%;
+  mask: none;
+}
 .photo-full.face {
+  border-radius: 50%;
   aspect-ratio: 1;
   max-width: 360px;
   margin: 0 auto;
