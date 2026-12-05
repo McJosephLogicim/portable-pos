@@ -206,6 +206,8 @@ export const members = register
       roles: jsonb().$type<Role[]>().notNull(),
       rate: money("rate").default(0).notNull(),
       owner: boolean().default(false).notNull(),
+      // Name, photo and details of a joined person are copies of their profile (see profiles),
+      // kept the same on every business by database triggers. Saving them here updates the profile.
       // A profile photo, shown on shifts, leaderboards and shift reports.
       photo: text(),
       // Staff records the person fills in after joining. Owners and the person only.
@@ -220,6 +222,22 @@ export const members = register
       uniqueIndex("members_invite_code").on(t.inviteCode),
     ],
   )
+  .enableRLS();
+
+/**
+ * One profile per account: name, photo and staff details, the same on every business.
+ * Triggers (0024_shared_profile.sql) copy it into each members row the account has.
+ */
+export const profiles = register
+  .table("profiles", {
+    userId: uuid("user_id").primaryKey(),
+    name: text().notNull(),
+    photo: text(),
+    details: jsonb().$type<StaffDetails>(),
+    // True once the person typed their name. Until then an owner's name for their invite wins.
+    named: boolean().default(false).notNull(),
+    updatedAt: date("updated_at").defaultNow().notNull(),
+  })
   .enableRLS();
 
 /** Scheduled shifts: when and where people work, and what the slot costs. */
@@ -256,17 +274,19 @@ export const images = register
     "images",
     {
       id: uuid().primaryKey(),
-      businessId: uuid("business_id")
-        .references(() => businesses.id)
-        .notNull(),
+      // Null for a profile photo or ID whose business was deleted: it belongs to the person.
+      businessId: uuid("business_id").references(() => businesses.id),
       type: text().notNull(),
       data: bytes().notNull(),
       // Proof photos are only served to people on the business.
       private: boolean().default(false).notNull(),
       // ID documents: served only to this member and the business owners.
       memberId: uuid("member_id"),
+      // Profile photos and ID documents belong to the account, so every business shows them.
+      // ID documents are served only to this person and the owners of a business they're on.
+      userId: uuid("user_id"),
       createdAt: date("created_at").notNull(),
     },
-    (t) => [index().on(t.businessId)],
+    (t) => [index().on(t.businessId), index().on(t.userId)],
   )
   .enableRLS();

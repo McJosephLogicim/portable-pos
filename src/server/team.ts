@@ -5,7 +5,7 @@ import { applyPlan, bookingIds, checkOpenShiftRoster, PlanError, type PlanComman
 import type { Booking, BusinessSummary, Me, Member } from "../lib/types";
 import type { Transaction } from "./db";
 import { RegisterError } from "./errors";
-import { bookings, businesses, members, shifts } from "./schema";
+import { bookings, businesses, members, profiles, shifts } from "./schema";
 
 /** The signed-in person. Email is set only once Supabase has confirmed it. */
 export interface Actor {
@@ -212,6 +212,7 @@ export async function resolveAccess(
       )
       .orderBy(asc(businesses.createdAt), asc(businesses.id))
       .limit(1);
+    const [profile] = owned ? await tx.select().from(profiles).where(eq(profiles.userId, actor.id)) : [];
     if (owned)
       member = {
         id: "owner",
@@ -219,10 +220,10 @@ export async function resolveAccess(
         userId: actor.id,
         email: actor.email ?? "",
         inviteCode: null,
-        name: ownerName(actor),
+        name: profile?.name ?? ownerName(actor),
         roles: ["cashier", "server"],
-        photo: null,
-        details: null,
+        photo: profile?.photo ?? null,
+        details: profile?.details ?? null,
         rate: 0,
         owner: true,
         createdAt: owned.createdAt,

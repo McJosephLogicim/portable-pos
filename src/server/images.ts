@@ -1,4 +1,4 @@
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "./db";
 import { ensure } from "./errors";
 import { images, members } from "./schema";
@@ -27,7 +27,7 @@ export async function saveImage(actor: Actor, type: string, data: Buffer, proof 
     if (requestedId) {
       const [prior] = await tx.select().from(images).where(eq(images.id, id));
       if (prior) {
-        ensure(prior.businessId === access.business.id && prior.type === type && prior.private === proof && prior.data.equals(data), "Photo identifier already in use.", 409);
+        ensure((prior.businessId === access.business.id || prior.userId === actor.id) && prior.type === type && prior.private === proof && prior.data.equals(data), "Photo identifier already in use.", 409);
         return (proof ? "/api/proofs/" : "/api/images/") + id;
       }
     }
@@ -39,6 +39,8 @@ export async function saveImage(actor: Actor, type: string, data: Buffer, proof 
       private: proof,
       // An ID photo starts out as the uploader's. Saving the details hands it to their owner.
       ...(proof && document ? { memberId: access.member.id } : {}),
+      // Profile photos and IDs belong to the account, so they show on every business it's on.
+      ...((proof && document) || (!proof && face) ? { userId: actor.id } : {}),
       createdAt: new Date().toISOString(),
     });
     return (proof ? "/api/proofs/" : "/api/images/") + id;
@@ -54,19 +56,28 @@ export async function readImage(id: string) {
   return row ?? null;
 }
 
-/** A proof photo, only for someone on the business it was taken for. */
+/**
+ * A proof photo, only for someone on the business it was taken for. An ID photo, only for the
+ * person it belongs to and the owners of any business that person is on.
+ */
 export async function readProof(actor: Actor, id: string) {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
   const [row] = await getDb()
     .select({ type: images.type, data: images.data })
     .from(images)
-    .innerJoin(members, eq(members.businessId, images.businessId))
     .where(and(
       eq(images.id, id),
       eq(images.private, true),
-      eq(members.userId, actor.id),
-      // ID photos: only the person they belong to and the owners.
-      or(isNull(images.memberId), eq(images.memberId, members.id), eq(members.owner, true)),
+      sql`case
+        when ${images.userId} is not null then ${images.userId} = ${actor.id} or exists (
+          select 1 from ${members} viewer
+          join ${members} person on person.business_id = viewer.business_id
+          where viewer.user_id = ${actor.id} and viewer.owner and person.user_id = ${images.userId})
+        else exists (
+          select 1 from ${members} viewer
+          where viewer.business_id = ${images.businessId} and viewer.user_id = ${actor.id}
+            and (${images.memberId} is null or viewer.id = ${images.memberId} or viewer.owner))
+      end`,
     ))
     .limit(1);
   return row ?? null;
