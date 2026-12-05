@@ -434,7 +434,7 @@ export function CloseSheet({
   const counted = cash.amount;
   const closingStock = countedOnly(tracked.filter((i) => counting || limits.has(i.id)), counts);
   const uncounted = tracked.filter((i) => limits.has(i.id) && countOf(counts[i.id]) === undefined).length;
-  const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? []);
+  const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? [], state.bookings?.find((b) => b.id === shift.bookingId));
   const closingNeeds = needed.map((stockId) => ({ stockId }));
   let needsProblem = "";
   let neededItems: ClosingNeed[] = [];

@@ -110,6 +110,8 @@ test("profit counts rent through logged expenses only and keeps the sales incent
   assert.equal(hit.net, 800000 - 150000 - 130000 - 40000 - 8500);
   const seen = redactBooking({ ...staffed, sales: 1, expenses: 8500 }, asBea);
   assert.equal(seen.rent, undefined);
+  assert.equal(redactBooking({ ...staffed, rent: 150000 }, asBea).rentDue, true);
+  assert.equal(redactBooking({ ...staffed, rent: 0 }, asBea).rentDue, false);
   assert.equal(seen.sales, undefined);
   assert.equal(seen.expenses, undefined);
   assert.equal(seen.staff[0].salary, 70000);

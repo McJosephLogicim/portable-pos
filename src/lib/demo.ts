@@ -440,9 +440,9 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       if (!state.shift || state.shift.closedAt || (input.shiftId && state.shift.id !== input.shiftId))
         throw Error("This shift has already closed.");
       const shift = state.shift;
-      if (!state.bookings?.some((booking) => booking.id === shift.bookingId))
-        throw new RequestFailure(409, "Link this till to a shift before closing.");
-      const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? []);
+      const booking = state.bookings?.find((entry) => entry.id === shift.bookingId);
+      if (!booking) throw new RequestFailure(409, "Link this till to a shift before closing.");
+      const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? [], booking);
       if (rentProblem) throw Error(rentProblem);
       const closingStock = checkClosing(shift, input.closingStock);
       const closingCount = checkCount(input.closingCount, input.countedCash);

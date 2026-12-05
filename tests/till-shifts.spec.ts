@@ -850,13 +850,13 @@ test("The Till Shifts sheet offers both Add actions in the empty state", async (
   await page.getByRole("menuitem", { name: "Add a shift" }).click();
   const single = page.getByRole("dialog", { name: "New shift", exact: true });
   await expect(single).toBeVisible();
-  await expect(single.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
+  await expect(single.getByRole("textbox", { name: /rent/i })).toBeVisible();
   await single.getByRole("button", { name: "Close" }).click();
   await add.click();
   await page.getByRole("menuitem", { name: "Add bulk" }).click();
   const bulk = page.getByRole("dialog", { name: "Add many shifts", exact: true });
   await expect(bulk).toBeVisible();
-  await expect(bulk.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
+  await expect(bulk.getByRole("textbox", { name: /rent/i })).toBeVisible();
 });
 
 test("Back from Sales restores the item sheet, then each underlying shift view", async ({ page }) => {
@@ -919,7 +919,7 @@ test("Shift profitability opens the sales and expenses behind its totals", async
   await expect(shift.locator(".list-row").filter({ hasText: /^(Profit|Loss)/ })).toContainText(php(Math.abs(espresso.price - 5000)));
   await (await shiftMenu(shift)).getByRole("menuitem", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit shift", exact: true });
-  await expect(edit.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
+  await expect(edit.getByRole("textbox", { name: /rent/i })).toBeVisible();
   await edit.getByRole("button", { name: "Close", exact: true }).click();
 
   const payment = shift.getByRole("region", { name: "By payment" });
