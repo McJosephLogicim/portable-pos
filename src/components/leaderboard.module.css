@@ -547,3 +547,11 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
     outline: 1px solid CanvasText;
   }
 }
+
+.badgeLine {
+  margin: 2px 0 0;
+  color: var(--board-muted);
+  font-size: clamp(10.5px, 3vw, 12px);
+  font-weight: 560;
+  letter-spacing: 0.01em;
+}
