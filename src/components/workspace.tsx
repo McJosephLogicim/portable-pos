@@ -44,7 +44,7 @@ import { matchCode, readInviteCode, readJoinCode, SHIFT_CODE, TEAM_CODE } from "
 import { friendlyError } from "@/lib/errors";
 import { demoAction, demoBootstrap, DEMO, type Opening, type OwnerAction } from "@/lib/demo";
 import type { SplitInput } from "@/lib/domain";
-import { prepareOffline } from "@/lib/service-worker";
+import { offlineProblem, prepareOffline } from "@/lib/service-worker";
 import { LoginExpired, loginDeadline } from "@/lib/login-session";
 import { commandBase, digest, exitsRegister } from "@/lib/offline-command";
 import { privateCommandPhotos } from "@/lib/booth-photos";
@@ -613,7 +613,7 @@ export function Workspace() {
     if (!state?.business) return;
     let alive = true;
     void prepareOffline(publicPhotoPaths).then((value) => {
-      if (alive) setReady(value);
+      if (alive) setReady(value === "ready");
     });
     return () => {
       alive = false;
@@ -739,10 +739,10 @@ export function Workspace() {
       void flush();
       return;
     }
-    if ((input.action === "open" || input.action === "reopen") && !(await prepareOffline()))
-      throw Error(
-        "Could not prepare offline storage. Reload while online and try again.",
-      );
+    if (input.action === "open" || input.action === "reopen") {
+      const offline = await prepareOffline();
+      if (offline !== "ready") throw Error(offlineProblem(offline));
+    }
     const exitsBusiness = input.action === "leaveTeam" || input.action === "deleteBusiness";
     const remainingBusinesses = await locked("write-" + key, async () => {
       await syncRegister(key);
@@ -855,8 +855,8 @@ export function Workspace() {
       void flush();
       return;
     }
-    if (!(await prepareOffline()))
-      throw Error("Could not prepare offline storage. Reload while online and try again.");
+    const offline = await prepareOffline();
+    if (offline !== "ready") throw Error(offlineProblem(offline));
     await locked("write-" + key, async () => {
       await syncRegister(key);
       await locked("sync-" + key, async () => {

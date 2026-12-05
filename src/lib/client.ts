@@ -124,12 +124,20 @@ async function post(
       signal: controller.signal,
     });
     const text = await response.text();
+    let data;
     try {
-      return { response, data: JSON.parse(text) };
+      data = JSON.parse(text);
     } catch {
-      return { response, data: null };
+      data = null;
     }
+    // A failed reply that isn't ours (a paused or broken host) is an outage, not a refusal.
+    if (!response.ok && !data)
+      throw new Error("The POS server isn't responding right now. Try again in a few minutes.", {
+        cause: response.status,
+      });
+    return { response, data };
   } catch (error) {
+    if (!controller.signal.aborted && error instanceof Error && typeof error.cause === "number") throw error;
     throw new Error(
       controller.signal.aborted
         ? "The server took too long to respond. Try again."
