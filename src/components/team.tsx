@@ -15,7 +15,7 @@ import { matches, RecordNoMatch, RecordSearch, RecordSheet, useRecordSave } from
 import { CopyButton } from "./share";
 import { Popo } from "./popo";
 import { ConfirmSheet, EmptyState, errorText, Explain, formatMoney, GlossyObject, MoneyField, PhotoPicker, Sheet, useFaces, usePin, useProfileLink } from "./ui";
-import { blocked } from "@/lib/reject";
+import { blocked, OFFLINE } from "@/lib/reject";
 import styles from "./operations.module.css";
 
 export function initials(name: string) {
@@ -128,6 +128,7 @@ function MemberSheet({
   onSave,
   onResend,
   onRemove,
+  onTransfer,
   onProfile,
   onClose,
 }: {
@@ -141,6 +142,8 @@ function MemberSheet({
   onSave: (input: { name: string; email: string; rate: number; owner?: boolean; photo?: string | null }) => Promise<boolean>;
   onResend?: () => Promise<boolean>;
   onRemove?: () => Promise<boolean>;
+  /** Set when the owner views a co-owner: hand them the business. */
+  onTransfer?: { owner: string; business: string; blockedReason?: string; run: () => Promise<boolean> };
   onClose: () => void;
 }) {
   const [name, setName] = useState(member?.name ?? "");
@@ -148,6 +151,7 @@ function MemberSheet({
   const [rate, setRate] = useState(member && member.rate ? amountText(member.rate, currency) : "");
   const [owner, setOwner] = useState(member?.owner ?? false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmTransfer, setConfirmTransfer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copyError, setCopyError] = useState("");
@@ -209,6 +213,17 @@ function MemberSheet({
               Resend
             </button>
           )}
+          {onTransfer && member?.owner && (
+            <button
+              className="btn ghost compact block"
+              aria-haspopup="dialog"
+              disabled={busy}
+              {...blocked(onTransfer.blockedReason ?? (owner !== member.owner && "Save their access first."))}
+              onClick={() => setConfirmTransfer(true)}
+            >
+              Transfer ownership
+            </button>
+          )}
           {removeButton}
         </>
       }
@@ -261,11 +276,13 @@ function MemberSheet({
           <label className="field">
             <span className="field-head">
               Business access
-              <Explain title="Business access">Owners can manage the register, settings, and team, and see pay and profit.</Explain>
+              <Explain title="Business access">
+                Co-owners can manage the register, settings, and team, and see pay and profit, just like the owner. Only the owner can delete the business or transfer ownership.
+              </Explain>
             </span>
             <select className="select" value={owner ? "owner" : "member"} onChange={(e) => setOwner(e.target.value === "owner")}>
               <option value="member">Team member</option>
-              <option value="owner">Owner</option>
+              <option value="owner">Co-owner</option>
             </select>
           </label>
         </div>
@@ -292,6 +309,20 @@ function MemberSheet({
         </div>
       )}
     </Sheet>
+    {confirmTransfer && member && onTransfer && (
+      <ConfirmSheet
+        title={`Make ${member.name} the owner?`}
+        detail={`${member.name} becomes the owner of ${onTransfer.business}. You, ${onTransfer.owner}, stay on as a co-owner. Only ${member.name} can transfer it back.`}
+        confirmLabel="Transfer ownership"
+        blockedReason={onTransfer.blockedReason}
+        onClose={() => setConfirmTransfer(false)}
+        onConfirm={async () => {
+          const done = await onTransfer.run();
+          if (done) onClose();
+          return done;
+        }}
+      />
+    )}
     {confirmRemove && member && onRemove && (
       <ConfirmSheet
         title={member.joined ? "Remove team member?" : "Cancel invitation?"}
@@ -443,6 +474,7 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
   const me = props.state.me;
   const roster = props.state.teamRoster ?? [];
   const canManage = !me || me.owner;
+  const amOwner = team.some((m) => m.id === me?.memberId && m.primaryOwner);
   const canLeave = !props.demo && me && (!me.owner || team.some((m) => m.id === me.memberId && !m.primaryOwner));
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [editing, setEditing] = useState<Member | "new" | null>(null);
@@ -583,6 +615,16 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
               }
               // The teammate sheet stays open underneath, so Back returns to it.
               onProfile={editing !== "new" && editing.joined && props.onProfile ? () => props.onProfile!(editing.id) : undefined}
+              onTransfer={
+                editing !== "new" && editing.owner && editing.joined && !editing.primaryOwner && amOwner && !props.demo && me
+                  ? {
+                      owner: me.name,
+                      business: business.name,
+                      blockedReason: props.online ? undefined : OFFLINE,
+                      run: () => act({ action: "transferOwnership", memberId: editing.id }, editing.name + " is now the owner"),
+                    }
+                  : undefined
+              }
               onRemove={
                 editing === "new" || editing.owner
                   ? undefined

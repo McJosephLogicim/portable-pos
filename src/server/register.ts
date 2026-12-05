@@ -29,7 +29,7 @@ import { activeTill, presentExpense, presentSale, presentShift, snapshot as base
 import { applyEvents, claimRegisterEvent, closingFigures } from "./sync";
 import { acceptInvite, listBusinesses, presentBooking, presentMe, resolveAccess, runPlan, setTeamLink, type Actor } from "./team";
 
-const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", "fixExpense", "teamLink", ...ownerPlanActions];
+const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", "fixExpense", "teamLink", "transferOwnership", ...ownerPlanActions];
 const pinActions = ["reverse", "close", "reopen", ...ownerActions];
 
 async function checkBoothPhotos(tx: Transaction, businessId: string, photos: string[] = []) {
@@ -215,6 +215,19 @@ export async function runCommand(
     if (cmd.action === "teamLink") {
       const teamInviteCode = await setTeamLink(tx, business.id, cmd.on);
       return snapshot({ ...access, business: { ...business, teamInviteCode } });
+    }
+    if (cmd.action === "transferOwnership") {
+      // One write under the business lock: the owner changes hands and both keep owner access,
+      // so the team always has exactly one owner.
+      ensure(primaryOwner, "Only the owner can transfer ownership.", 403);
+      const [target] = await tx.select().from(members)
+        .where(and(eq(members.id, cmd.memberId), eq(members.businessId, business.id)));
+      ensure(target?.userId, "That person isn't on this team.", 404);
+      ensure(target.id !== member.id, "You already own this business.", 409);
+      ensure(target.owner, "Make them a co-owner first.", 409);
+      await tx.update(businesses).set({ ownerId: target.userId }).where(eq(businesses.id, business.id));
+      await tx.update(members).set({ owner: true }).where(inArray(members.id, [member.id, target.id]));
+      return snapshot({ business: { ...business, ownerId: target.userId }, member: { ...member, owner: true } });
     }
     /** Every booth's open shift. */
     const openShifts = () =>
