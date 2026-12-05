@@ -17,6 +17,7 @@ import {
 import { batchIngredientProblem, hasStockCostAmounts, pricingInCurrency, withoutMenuCosts, withoutStockCosts } from "../lib/stock";
 import { isOnShift, linkBookingProblem, normalEmail, ownerPlanActions, planActions, startProblem, walkInBooking, type PlanCommand } from "../lib/team";
 import { sourceMatches } from "../lib/expense-source";
+import { detailPhotos } from "../lib/staff-details";
 import type { RegisterResponse, StockItem } from "../lib/types";
 import { getDb, type Transaction } from "./db";
 import { ensure } from "./errors";
@@ -518,7 +519,7 @@ export async function runCommand(
     } else if (cmd.action === "profile") {
       const target = cmd.memberId ?? member.id;
       ensure(target === member.id || me.owner, "Only the owner can change someone else's profile.", 403);
-      ensure(cmd.photo !== undefined || cmd.name, "Nothing to change.");
+      ensure(cmd.photo !== undefined || cmd.name || cmd.details, "Nothing to change.");
       if (cmd.name && target !== member.id) {
         const [profile] = await tx.select({ userId: members.userId, name: members.name }).from(members)
           .where(and(eq(members.id, target), eq(members.businessId, business.id)));
@@ -526,8 +527,17 @@ export async function runCommand(
       }
       await tx
         .update(members)
-        .set({ ...(cmd.photo !== undefined ? { photo: cmd.photo } : {}), ...(cmd.name ? { name: cmd.name } : {}) })
+        .set({
+          ...(cmd.photo !== undefined ? { photo: cmd.photo } : {}),
+          ...(cmd.name ? { name: cmd.name } : {}),
+          ...(cmd.details ? { details: cmd.details } : {}),
+        })
         .where(and(eq(members.id, target), eq(members.businessId, business.id)));
+      // ID photos open only for the person they belong to and the owners.
+      const ids = detailPhotos(cmd.details).map((url) => url.slice("/api/proofs/".length));
+      if (ids.length)
+        await tx.update(images).set({ memberId: target })
+          .where(and(inArray(images.id, ids), eq(images.businessId, business.id), eq(images.private, true)));
     } else if (cmd.action === "link") {
       const open = await tillShift();
       ensure(open, "Open the till first.", 409);

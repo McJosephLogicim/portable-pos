@@ -26,6 +26,7 @@ import type {
   ReceiptLine,
   Sale,
   Settings,
+  StaffDetails,
   ShiftSettings,
   Tender,
   StockOrigin,
@@ -204,6 +205,8 @@ export const members = register
       owner: boolean().default(false).notNull(),
       // A profile photo, shown on shifts, leaderboards and shift reports.
       photo: text(),
+      // Staff records the person fills in after joining. Owners and the person only.
+      details: jsonb().$type<StaffDetails>(),
       createdAt: date("created_at").defaultNow().notNull(),
     },
     (t) => [
@@ -257,6 +260,8 @@ export const images = register
       data: bytes().notNull(),
       // Proof photos are only served to people on the business.
       private: boolean().default(false).notNull(),
+      // ID documents: served only to this member and the business owners.
+      memberId: uuid("member_id"),
       createdAt: date("created_at").notNull(),
     },
     (t) => [index().on(t.businessId)],

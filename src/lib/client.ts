@@ -215,10 +215,10 @@ async function registerRequest<T extends { sales: Sale[] }>(
 }
 
 /** Upload a photo and return the address it is served from. Proofs stay private. */
-export async function uploadImage(key: string, photo: Blob, proof = false, face = false, id?: string): Promise<string> {
+export async function uploadImage(key: string, photo: Blob, proof = false, face = false, id?: string, document = false): Promise<string> {
   const { headers } = await sessionFor(key, "add photos");
   const { response, data } = await post(
-    "/api/images?" + new URLSearchParams({ ...(proof && { proof: "1" }), ...(face && { face: "1" }), ...(id && { id }) }),
+    "/api/images?" + new URLSearchParams({ ...(proof && { proof: "1" }), ...(face && { face: "1" }), ...(id && { id }), ...(document && { document: "1" }) }),
     { headers: { "Content-Type": photo.type, ...headers }, body: photo },
     30_000,
     "Couldn't upload the photo. Check your connection and try again.",

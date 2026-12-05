@@ -47,8 +47,10 @@ import type { SplitInput } from "@/lib/domain";
 import { offlineProblem, prepareOffline } from "@/lib/service-worker";
 import { LoginExpired, loginDeadline } from "@/lib/login-session";
 import { commandBase, digest, exitsRegister } from "@/lib/offline-command";
-import { privateCommandPhotos } from "@/lib/booth-photos";
+import { documentCommandPhotos, privateCommandPhotos } from "@/lib/booth-photos";
 import { isOnShift } from "@/lib/team";
+import { staffDetailsDone } from "@/lib/staff-details";
+import { StaffDetailsPrompt } from "./staff-details";
 import type { MenuCategoryChange } from "@/lib/menu-categories";
 import type { BookingRecordKind, BookingRecords, CartLine, ExpenseInput, RegisterResponse, RegisterState, Tender } from "@/lib/types";
 
@@ -187,9 +189,10 @@ async function syncRegister(
         let data: RegisterResponse;
         try {
           for (const [id, photo] of Object.entries(first.photos ?? {})) {
-            const proof = privateCommandPhotos(first.request.command.action);
+            const command = first.request.command;
+            const proof = privateCommandPhotos(command.action, command);
             const blob = dataUrlToBlob(photo);
-            const address = await uploadImage(accountBusiness, blob, proof, first.request.command.action === "profile", id);
+            const address = await uploadImage(accountBusiness, blob, proof, command.action === "profile", id, documentCommandPhotos(command.action, command));
             if (proof) await saveDownload(key, current.business!.id, address, blob);
           }
           data = await api(accountBusiness, { action: "offlineCommand", request: first.request, approval: first.approval });
@@ -911,6 +914,10 @@ export function Workspace() {
   const showOnboarding = Boolean(userId && state?.business && state.me?.owner && state.onboardingComplete === false &&
     deferredOnboarding !== userId && !(current.tab === "schedule" && current.shared) &&
     !bootError && current.tab !== "add-business");
+  const myPlace = state?.me && [...(state.team ?? []), ...(state.teamRoster ?? [])].find((m) => m.id === state.me!.memberId);
+  // Someone who joined a team fills in their staff details. The business's creator doesn't need to.
+  const askStaffDetails = Boolean(userId && state?.business && myPlace && !myPlace.primaryOwner &&
+    !staffDetailsDone(state.me!.details) && !showOnboarding && !bootError && !(current.tab === "schedule" && current.shared));
   const faces = state ? facesOf(state) : { byId: {}, byName: {} };
   const business = state?.business;
   const queued = state?.pending ?? [];
@@ -1417,6 +1424,18 @@ export function Workspace() {
         </Activity>
       )}
       {accountSheets}
+      {askStaffDetails && userId && state?.me && business && (
+        <StaffDetailsPrompt
+          key={userId + ":" + business.id}
+          userId={userId}
+          businessId={business.id}
+          timeZone={business.timeZone}
+          name={state.me.name}
+          details={state.me.details}
+          onSave={(input) => owner({ action: "profile", ...input })}
+          onSaved={setToast}
+        />
+      )}
       {account && !demo && (
         <Account
           onDismiss={() => setAccount(false)}

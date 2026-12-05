@@ -13,6 +13,7 @@ import { applyPlan, checkOpenShiftRoster, isOnShift, linkBookingProblem, PlanErr
 import { RequestFailure } from "./client";
 import { currencyDigits, defaultSettings, mergeShiftSettings } from "./settings";
 import type {
+  StaffDetails,
   Bootstrap,
   ClosingNeedInput,
   Expense,
@@ -161,7 +162,7 @@ export type OwnerAction =
   | ({ action: "open"; expenses?: OpeningExpense[] } & Opening)
   | { action: "link"; newShift: WalkIn }
   | { action: "linkBooking"; shiftId: string; bookingId: string }
-  | { action: "profile"; memberId?: string; name?: string; photo?: string | null; pin?: string }
+  | { action: "profile"; memberId?: string; name?: string; photo?: string | null; details?: StaffDetails; pin?: string }
   | { action: "menu"; menu: Product[]; pin: string; stock?: Record<string, number> }
   | ((MenuItemChange | MenuCategoryChange) & { pin: string })
   | (PlanCommand & { pin?: string })
@@ -264,7 +265,8 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       const me = state.me!;
       const id = input.memberId ?? me.memberId;
       const faces = { ...(state.faces ?? {}) };
-      const change: { photo?: string; name?: string } = {};
+      const change: { photo?: string; name?: string; details?: StaffDetails } = {};
+      if (input.details) change.details = input.details;
       if (input.photo !== undefined) {
         if (input.photo) faces[id] = input.photo;
         else delete faces[id];

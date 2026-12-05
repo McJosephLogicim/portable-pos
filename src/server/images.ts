@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { getDb } from "./db";
 import { ensure } from "./errors";
 import { images, members } from "./schema";
@@ -14,7 +14,7 @@ export function imageByteLimit(proof: boolean) { return proof ? MAX_EVIDENCE_PHO
  * address. Proof photos taken at checkout can come from anyone on the team, and are
  * served only to people on the business.
  */
-export async function saveImage(actor: Actor, type: string, data: Buffer, proof = false, face = false, requestedId?: string) {
+export async function saveImage(actor: Actor, type: string, data: Buffer, proof = false, face = false, requestedId?: string, document = false) {
   ensure(types.includes(type), "Use a JPEG, PNG or WebP photo.", 415);
   ensure(data.byteLength > 0 && data.byteLength <= imageByteLimit(proof), "That photo is too large. Try again.", 413);
   return getDb().transaction(async (tx) => {
@@ -37,6 +37,8 @@ export async function saveImage(actor: Actor, type: string, data: Buffer, proof 
       type,
       data,
       private: proof,
+      // An ID photo starts out as the uploader's. Saving the details hands it to their owner.
+      ...(proof && document ? { memberId: access.member.id } : {}),
       createdAt: new Date().toISOString(),
     });
     return (proof ? "/api/proofs/" : "/api/images/") + id;
@@ -59,7 +61,13 @@ export async function readProof(actor: Actor, id: string) {
     .select({ type: images.type, data: images.data })
     .from(images)
     .innerJoin(members, eq(members.businessId, images.businessId))
-    .where(and(eq(images.id, id), eq(images.private, true), eq(members.userId, actor.id)))
+    .where(and(
+      eq(images.id, id),
+      eq(images.private, true),
+      eq(members.userId, actor.id),
+      // ID photos: only the person they belong to and the owners.
+      or(isNull(images.memberId), eq(images.memberId, members.id), eq(members.owner, true)),
+    ))
     .limit(1);
   return row ?? null;
 }
