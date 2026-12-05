@@ -13,7 +13,7 @@ import { LocationPicker, MapPreview } from "./places";
 import { buzz, errorText, Sheet, useProof } from "./ui";
 
 /** Shows a saved ID photo, which needs the signed-in account to load. */
-function useShownPhoto(url: string | undefined) {
+export function useShownPhoto(url: string | undefined) {
   const load = useProof();
   const [src, setSrc] = useState<string>();
   useEffect(() => {

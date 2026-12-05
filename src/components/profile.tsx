@@ -1,18 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarCheck, Check, IdCard } from "lucide-react";
+import { CalendarCheck, Check, ChevronDown, IdCard, Phone } from "lucide-react";
 import { achievements, profileOf, type Badge, type Progress } from "@/lib/achievements";
 import { BadgeButton, BadgeMark } from "./badge";
-import { staffDetailsDone, staffSteps, stepsDone } from "@/lib/staff-details";
+import { STAFF_PURPOSE, staffDetailsDone, staffSteps, stepsDone } from "@/lib/staff-details";
 import { bookingProfit, bookingTitle, rolesText } from "@/lib/team";
-import type { Booking, RegisterState } from "@/lib/types";
+import type { Booking, RegisterState, StaffDetails } from "@/lib/types";
 import type { OwnerAction } from "@/lib/demo";
 import { Row, SubPage } from "./settings";
 import { useBookingSales } from "./shift-list";
-import { StaffDetailsSheet } from "./staff-details";
+import { PhotoViewer } from "./receipt";
+import { StaffDetailsSheet, useShownPhoto } from "./staff-details";
 import { Avatar } from "./team";
-import { EmptyState, Explain, Notice, usePin } from "./ui";
+import { EmptyState, Explain, Notice } from "./ui";
 import styles from "./profile.module.css";
 
 function monthYear(at: string, timeZone: string) {
@@ -20,6 +21,95 @@ function monthYear(at: string, timeZone: string) {
 }
 function shortDay(at: string, timeZone: string) {
   return new Intl.DateTimeFormat("en", { timeZone, weekday: "short", month: "short", day: "numeric" }).format(new Date(at));
+}
+
+function birthdayText(birthday: string, timeZone: string) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+  const age = Number(today.slice(0, 4)) - Number(birthday.slice(0, 4)) - (today.slice(5) < birthday.slice(5) ? 1 : 0);
+  const day = new Intl.DateTimeFormat("en", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" })
+    .format(new Date(birthday + "T00:00:00Z"));
+  return `${day} · ${age}`;
+}
+
+/** Filled-in staff details: contact first, the emergency contact and IDs one tap away. */
+function StaffCard({ details, who, zone, onEdit }: { details: StaffDetails; who: string; zone: string; onEdit?: () => void }) {
+  const [open, setOpen] = useState<"emergency" | "ids" | null>(null);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const validId = useShownPhoto(details.validId);
+  const healthId = useShownPhoto(details.healthId);
+  const photos = [
+    validId && { src: validId, alt: "Valid ID" },
+    healthId && { src: healthId, alt: "Health ID" },
+  ].filter((photo): photo is { src: string; alt: string } => Boolean(photo));
+  const toggle = (part: "emergency" | "ids") => setOpen((current) => (current === part ? null : part));
+  const address = details.address;
+  return (
+    <section className="stack gap-18" aria-labelledby="staff-title">
+      <div className={styles.sectionHead}>
+        <h2 id="staff-title" className="group-title field-head">
+          Staff details
+          <Explain title="Staff details">
+            <p>{STAFF_PURPOSE} Only {who} and the owners can see them.</p>
+          </Explain>
+        </h2>
+        {onEdit && <button type="button" className="btn ghost compact" onClick={onEdit}>Edit</button>}
+      </div>
+      <div className="card card-list">
+        <dl className={styles.facts}>
+          <div><dt>Contact number</dt><dd><a href={"tel:" + details.phone?.replace(/[^\d+]/g, "")}>{details.phone}</a></dd></div>
+          <div><dt>Email</dt><dd><a href={"mailto:" + details.email}>{details.email}</a></dd></div>
+          {details.birthday && <div><dt>Birthday · Age</dt><dd>{birthdayText(details.birthday, zone)}</dd></div>}
+          {address && (
+            <div>
+              <dt>Address</dt>
+              <dd>{address.name}{address.address && address.address !== address.name && <span className="label">{address.address}</span>}</dd>
+            </div>
+          )}
+        </dl>
+        <div>
+          <button type="button" className="list-row" aria-expanded={open === "emergency"} onClick={() => toggle("emergency")}>
+            <span className="well" aria-hidden="true"><Phone size={18} strokeWidth={1.8} /></span>
+            <span className="row-text">
+              <span>Emergency contact</span>
+              <span className="label ellipsis">{details.emergencyName} · {details.emergencyRelationship}</span>
+            </span>
+            <ChevronDown size={18} className={"chev " + styles.turn} />
+          </button>
+          {open === "emergency" && (
+            <dl className={styles.facts + " " + styles.inset}>
+              <div><dt>Name</dt><dd>{details.emergencyName}</dd></div>
+              <div><dt>Relationship</dt><dd>{details.emergencyRelationship}</dd></div>
+              <div><dt>Contact number</dt><dd><a href={"tel:" + details.emergencyPhone?.replace(/[^\d+]/g, "")}>{details.emergencyPhone}</a></dd></div>
+            </dl>
+          )}
+        </div>
+        <div>
+          <button type="button" className="list-row" aria-expanded={open === "ids"} onClick={() => toggle("ids")}>
+            <span className="well" aria-hidden="true"><IdCard size={18} strokeWidth={1.8} /></span>
+            <span className="row-text">
+              <span>IDs</span>
+              <span className="label">{details.healthId ? "Valid ID and health ID" : "Valid ID · No health ID yet"}</span>
+            </span>
+            <ChevronDown size={18} className={"chev " + styles.turn} />
+          </button>
+          {open === "ids" && (
+            <div className={styles.ids}>
+              {[["Valid ID", details.validId, validId], ["Health ID", details.healthId, healthId]].map(([label, url, src]) => url ? (
+                <button key={label} type="button" className={styles.idPhoto} aria-label={"View " + label}
+                  disabled={!src} onClick={() => setViewing(photos.findIndex((p) => p.alt === label))}>
+                  {src ? <img src={src} alt="" /> : <span className={styles.idLoading} />}
+                  <span className="label">{label}</span>
+                </button>
+              ) : null)}
+            </div>
+          )}
+        </div>
+      </div>
+      {viewing !== null && photos[viewing] && (
+        <PhotoViewer photos={photos} initialIndex={viewing} title="IDs" onClose={() => setViewing(null)} />
+      )}
+    </section>
+  );
 }
 
 /** One line of the achievements to-do list: the badge, what it takes, and a tick once it's earned. */
@@ -80,7 +170,6 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
   const [allAchievements, setAllAchievements] = useState(false);
   const total = achievements.reduce((n, a) => n + a.goals.length, 0);
   const [editingDetails, setEditingDetails] = useState(false);
-  const withPin = usePin();
   const canSeeDetails = self || (owner && Boolean(person && "joined" in person && person.joined));
   const top = [...profile.badges].reduce<Badge[]>((list, badge) => {
     // One badge per achievement: its highest level.
@@ -90,14 +179,15 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
   const activity = allActivity ? profile.activity : profile.activity.slice(0, 5);
   const first = name.split(/\s+/)[0];
 
-  const staffRow = canSeeDetails && (
+  const detailsDone = staffDetailsDone(details);
+  // Only the person edits from here; owners use the Team page.
+  const staffRow = self && !detailsDone && (
     <div className="card card-list">
       <Row
         icon={<IdCard size={18} strokeWidth={1.8} />}
         title="Staff details"
-        description={staffDetailsDone(details) ? "Contact, emergency contact and ID"
-          : stepsDone(details) ? `${staffSteps.length - stepsDone(details)} of ${staffSteps.length} steps left` : "Not filled in yet"}
-        detail={!staffDetailsDone(details) && <span className="dot warn" aria-label="Not finished" />}
+        description={stepsDone(details) ? `${staffSteps.length - stepsDone(details)} of ${staffSteps.length} steps left` : "Not filled in yet"}
+        detail={<span className="dot warn" aria-label="Not finished" />}
         onClick={() => setEditingDetails(true)}
       />
     </div>
@@ -113,6 +203,9 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
           {[access, profile.firstShift && "First shift " + monthYear(profile.firstShift, zone)].filter(Boolean).join(" · ")}
         </p>
       </section>
+      {canSeeDetails && detailsDone && details && (
+        <StaffCard details={details} who={self ? "you" : first} zone={zone} onEdit={self ? () => setEditingDetails(true) : undefined} />
+      )}
 
       {!profile.shifts.length ? (
         <>
@@ -212,18 +305,17 @@ export function ProfilePage({ state, demo, memberId, onBack, backLabel, onAction
         </>
       )}
 
-      {editingDetails && (
+      {self && editingDetails && (
         <StaffDetailsSheet
-          self={self}
+          self
           timeZone={zone}
           name={name}
           details={details}
-          canChangeName={self || !(person && person.primaryOwner)}
+          canChangeName
           onClose={() => setEditingDetails(false)}
           onSave={async (input) => {
-            if (self) await onAction({ action: "profile", ...input });
-            else if (!(await withPin((pin) => onAction({ action: "profile", memberId, ...input, pin })))) return false;
-            onSaved(self ? "Staff details saved" : `Saved ${first}’s details`);
+            await onAction({ action: "profile", ...input });
+            onSaved("Staff details saved");
             return true;
           }}
         />
