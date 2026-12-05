@@ -12,8 +12,6 @@ import {
   ListChecks,
   Users,
   UserRound,
-  IdCard,
-  Medal,
   Coins,
   Percent,
   Store,
@@ -31,9 +29,7 @@ import type {
 } from "@/lib/types";
 import { amountText, parseMoney } from "@/lib/domain";
 import type { OwnerAction } from "@/lib/demo";
-import { ChecklistPage, TeamPage } from "./team";
-import { StaffDetailsSheet } from "./staff-details";
-import { staffDetailsDone, staffSteps, stepsDone } from "@/lib/staff-details";
+import { Avatar, ChecklistPage, TeamPage } from "./team";
 import { OrganizersPage } from "./organizer-settings";
 import { plural, useRecordSave } from "./records";
 import { currencyDigits, isSimpleMode, paymentKinds, slugId } from "@/lib/settings";
@@ -1252,106 +1248,20 @@ function CurrencyPage(props: SettingsProps) {
 
 function ProfileCard(props: SettingsProps) {
   const me = props.state.me;
-  const [error, setError] = useState("");
-  const [name, setName] = useState(me?.name ?? "");
-  const [saving, setSaving] = useState(false);
-  const [editingDetails, setEditingDetails] = useState(false);
   if (!me) return null;
-  const detailsLeft = staffSteps.length - stepsDone(me.details);
-  // Saves on its own when the field loses focus, or on the keyboard's Done or Enter.
-  async function saveName() {
-    const next = name.trim();
-    if (!next) return setName(me!.name);
-    if (next === me!.name || saving) return;
-    setError("");
-    setSaving(true);
-    try {
-      await props.onAction({ action: "profile", name: next });
-      props.onSaved("Name saved");
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setSaving(false);
-    }
-  }
+  // Name, photo and staff details are all edited on the profile page.
   return (
-    <div className="card card-pad stack gap-8">
-      <div className="row gap-14 profile-row">
-        <PhotoPicker
-          face
-          size="small"
-          value={me.photo}
-          label="your profile photo"
-          onError={setError}
-          onChange={async (photo) => {
-            setError("");
-            await props.onAction({ action: "profile", photo: photo ?? null });
-            props.onSaved(photo ? "Photo saved" : "Photo removed");
-          }}
-        />
-        <span className="grow stack" style={{ minWidth: 0 }}>
-          <input
-            className="inline-input strong"
-            aria-label="Your name"
-            maxLength={80}
-            enterKeyHint="done"
-            autoComplete="name"
-            value={name}
-            disabled={saving}
-            onChange={(e) => setName(e.target.value)}
-            onBlur={() => void saveName()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
-              else if (e.key === "Escape") {
-                setName(me.name);
-                setTimeout(() => (document.activeElement as HTMLElement | null)?.blur());
-              }
-            }}
-          />
-          {saving && <span className="label">Saving…</span>}
+    <div className="card card-list">
+      <button type="button" className="list-row" disabled={!props.onProfile} onClick={() => props.onProfile?.(me.memberId)}>
+        <Avatar id={me.memberId} name={me.name} />
+        <span className="row-text">
+          <span className="strong ellipsis">{me.name}</span>
+          <span className="label">Photo, staff details and badges</span>
         </span>
-        <Explain title="Your profile" label="About your profile">
-          Your name and photo show on shifts and reports, so the team knows who's on shift. Tap the photo to
-          see it, change it or remove it.
-        </Explain>
-      </div>
-      {props.onProfile && (
-        <Row
-          icon={<Medal size={18} strokeWidth={1.8} />}
-          title="Your profile"
-          description="Streak, badges and activity"
-          onClick={() => props.onProfile!(me.memberId)}
-        />
-      )}
-      <Row
-        icon={<IdCard size={18} strokeWidth={1.8} />}
-        title="Staff details"
-        description={staffDetailsDone(me.details) ? "Contact, emergency contact and ID"
-          : detailsLeft === staffSteps.length ? "For staff records and events" : `${detailsLeft} of ${staffSteps.length} steps left`}
-        detail={!staffDetailsDone(me.details) && <span className="dot warn" aria-label="Not finished" />}
-        onClick={() => setEditingDetails(true)}
-      />
+        <ChevronRight size={18} className="chev" aria-hidden="true" />
+      </button>
       {props.onAccounts && (
         <Row icon={<UserRound size={18} strokeWidth={1.8} />} title="Switch account" onClick={props.onAccounts} />
-      )}
-      {editingDetails && (
-        <StaffDetailsSheet
-          self
-          timeZone={props.state.business!.timeZone}
-          name={me.name}
-          details={me.details}
-          onClose={() => setEditingDetails(false)}
-          onSave={async (input) => {
-            await props.onAction({ action: "profile", ...input });
-            props.onSaved("Staff details saved");
-            return true;
-          }}
-        />
-      )}
-      {error && (
-        <p className="alert" role="alert">
-          {error}
-        </p>
       )}
     </div>
   );

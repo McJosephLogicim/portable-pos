@@ -75,6 +75,9 @@ test("only the person and the owners see staff details and ID photos", {
   const asOwner = await runCommand(owner, { action: "bootstrap" });
   const beaRow = asOwner.team!.find((m) => m.name === "Bea")!;
   assert.equal(beaRow.details!.phone, full.phone);
-  const edited = await runCommand(owner, { action: "profile", memberId: beaRow.id, details: { ...full, phone: "0918 000 0000" }, pin });
-  assert.equal(edited.team!.find((m) => m.id === beaRow.id)!.details!.phone, "0918 000 0000");
+  // Owners can read them, but only the person edits their own.
+  await assert.rejects(
+    runCommand(owner, { action: "profile", memberId: beaRow.id, details: { ...full, phone: "0918 000 0000" }, pin }),
+    /your own staff details/,
+  );
 });
