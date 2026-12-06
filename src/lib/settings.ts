@@ -1,3 +1,4 @@
+import { withCurrentStockNames } from "./stock-names";
 import type {
   Discount,
   PaymentKind,
@@ -151,7 +152,7 @@ export function mergeShiftSettings(
     receiptNote: next.receiptNote,
     payments: keep(current.payments, next.payments),
     discounts: keep(current.discounts, next.discounts),
-    // The till counts what it opened with; new stock items start next shift.
-    ...(current.stockItems ? { stockItems: current.stockItems } : {}),
+    // The till counts what it opened with; new stock items start next shift. Renames show right away.
+    ...(current.stockItems ? { stockItems: withCurrentStockNames(current.stockItems, [], next.stockItems) } : {}),
   };
 }
