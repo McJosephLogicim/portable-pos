@@ -48,17 +48,63 @@ export function checkClosingNeeds(shift: Shift, catalog: StockItem[] | undefined
   });
 }
 
+export type StockLevel = "out" | "low" | "ok";
+
+/** Out at zero; low at {@link LOW_STOCK_RATIO} of the most it had this shift, or when a sale found too little. */
+export function stockLevel(count: number, peak: number | undefined, short = false) {
+  const remaining = round(Math.max(0, count));
+  const reference = Math.max(0, peak ?? remaining);
+  const low = (reference > 0 && stockAmountFits(remaining, reference * LOW_STOCK_RATIO)) || short;
+  const level: StockLevel = remaining === 0 ? "out" : low ? "low" : "ok";
+  return { remaining, reference, level };
+}
+
+export interface ShiftStockRow {
+  id: string;
+  name: string;
+  unit: string;
+  /** What it had at its fullest this shift: the start plus anything added. */
+  reference: number;
+  sold: number;
+  left: number;
+  /** Left is a closing count rather than what the sales worked out. */
+  counted: boolean;
+  level: StockLevel;
+}
+
+const levelOrder: Record<StockLevel, number> = { out: 0, low: 1, ok: 2 };
+
+/**
+ * Where each tracked stock item stands on a shift: out and low first. A closed shift uses the
+ * figures saved at closing, so it reads right even when its sales aren't on this phone.
+ */
+export function shiftStockStatus(shift: Shift, sales: Sale[]): ShiftStockRow[] {
+  const replay = stockReplay(shift, sales);
+  const { items } = stockModel(shift.settings.stockItems, shift.menu);
+  const names = new Map(items.map((item) => [item.id, item]));
+  const closed = Boolean(shift.closedAt);
+  const ids = [...new Set([...Object.keys(replay.left), ...Object.keys(closed ? shift.leftStock ?? {} : {})])];
+  return ids.map((id) => {
+    const counted = closed && shift.closingStock?.[id] !== undefined;
+    const count = counted ? shift.closingStock![id] : closed && shift.leftStock?.[id] !== undefined ? shift.leftStock[id] : replay.left[id] ?? 0;
+    const { remaining, reference, level } = stockLevel(count, replay.peak[id], !counted && replay.short.has(id));
+    const item = names.get(id);
+    return {
+      id, name: item?.name ?? "Stock item", unit: item?.unit ?? "piece",
+      reference, sold: round((closed ? shift.usedStock?.[id] : undefined) ?? replay.used[id] ?? 0),
+      left: remaining, counted, level,
+    };
+  }).sort((a, b) => levelOrder[a.level] - levelOrder[b.level]);
+}
+
 /** Use known shift inventory only. A physical closing count wins over estimated stock. */
 export function automaticClosingNeeds(shift: Shift, sales: Sale[], catalog?: StockItem[], menu?: Product[]): ClosingNeed[] {
   const replay = stockReplay(shift, sales);
   const items = new Map(closingNeedItems(shift, catalog, menu).map((item) => [item.id, item]));
   const saved = new Map(shift.closingNeeds?.map((item) => [item.stockId, item]));
   return Object.entries({ ...replay.left, ...shift.closingStock }).flatMap(([stockId, count]) => {
-    const remaining = round(Math.max(0, count));
-    const reference = Math.max(0, replay.peak[stockId] ?? remaining);
-    const low = (reference > 0 && stockAmountFits(remaining, reference * LOW_STOCK_RATIO))
-      || (shift.closingStock?.[stockId] === undefined && replay.short.has(stockId));
-    const status = remaining === 0 ? "out" : low ? "low" : undefined;
+    const { remaining, reference, level } = stockLevel(count, replay.peak[stockId], shift.closingStock?.[stockId] === undefined && replay.short.has(stockId));
+    const status = level === "ok" ? undefined : level;
     if (!status) return [];
     const item = (shift.closedAt && saved.get(stockId)) || items.get(stockId);
     return [{ stockId, name: item?.name ?? "Stock item", unit: item?.unit ?? "piece", group: item?.group ?? "Stock",

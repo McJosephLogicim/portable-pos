@@ -447,6 +447,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.stockState {
+  justify-content: flex-end;
+}
+
 .tileButton {
   border: 0;
   color: inherit;

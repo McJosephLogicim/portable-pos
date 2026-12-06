@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { automaticClosingNeeds, checkClosingNeeds, closingNeedItems, closingNeedLabel, closingNeedsForShift } from "../src/lib/closing-needs";
+import { automaticClosingNeeds, checkClosingNeeds, closingNeedItems, closingNeedLabel, closingNeedsForShift, shiftStockStatus } from "../src/lib/closing-needs";
 import { demoBootstrap } from "../src/lib/demo";
 import { withoutStockCosts } from "../src/lib/stock";
 import { reopenShift } from "../src/lib/reopen-shift";
@@ -88,6 +88,31 @@ test("automatic needs use known inventory, the 20 percent boundary, restocks, an
   const merged = closingNeedsForShift({ ...counted, closingNeeds: duplicate }, [], catalog);
   assert.equal(merged.filter((item) => item.stockId === "milk").length, 1);
   assert.equal(merged.find((item) => item.stockId === "milk")!.status, "low");
+});
+
+test("shift stock status lists out and low first, and a closed shift uses its saved figures", () => {
+  const shift = demoBootstrap("stock-status").shift!;
+  const product: Product = { id: "coffee", name: "Coffee", category: "", price: 100, groups: [], uses: [{ stockId: "milk", amount: 1 }] };
+  shift.menu = [product];
+  shift.settings.stockItems = catalog;
+  shift.stock = { milk: 10, syrup: 0, pitcher: 1 };
+  const sale = makeSale({ id: "status-sale", shift, sequence: 1, cart: [{ productId: "coffee", quantity: 8, optionIds: [] }], tender: "cash", received: 800, soldOut: [], createdAt: new Date().toISOString() });
+  const open = shiftStockStatus(shift, [sale]);
+  assert.deepEqual(open.map(({ id, level, left, sold, reference, counted }) => ({ id, level, left, sold, reference, counted })), [
+    { id: "syrup", level: "out", left: 0, sold: 0, reference: 0, counted: false },
+    { id: "milk", level: "low", left: 2, sold: 8, reference: 10, counted: false },
+    { id: "pitcher", level: "ok", left: 1, sold: 0, reference: 1, counted: false },
+  ]);
+  assert.equal(open[1].name, "Milk");
+  // Closed, with none of its sales on this phone: the closing figures still read right.
+  const closed = { ...shift, closedAt: new Date().toISOString(), closingStock: { pitcher: 0 }, usedStock: { milk: 9 }, leftStock: { milk: 1, syrup: 0, pitcher: 0 } };
+  assert.deepEqual(shiftStockStatus(closed, []).map(({ id, level, left, sold, counted }) => ({ id, level, left, sold, counted })), [
+    { id: "syrup", level: "out", left: 0, sold: 0, counted: false },
+    { id: "pitcher", level: "out", left: 0, sold: 0, counted: true },
+    { id: "milk", level: "low", left: 1, sold: 9, counted: false },
+  ]);
+  const { stock: _stock, ...untracked } = shift;
+  assert.deepEqual(shiftStockStatus(untracked, []), []);
 });
 
 test("automatic needs sync offline and refresh for late sales while preserving physical counts", { skip: !process.env.POS_TEST_DATABASE_URL }, async () => {
