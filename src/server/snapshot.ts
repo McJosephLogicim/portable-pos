@@ -1,3 +1,4 @@
+import { withCurrentShiftStockNames } from "../lib/stock-names";
 import { reversalPublicKey } from "./pin";
 import { and, asc, between, desc, eq, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, sum } from "drizzle-orm";
 import { legacyStockUses } from "../lib/domain";
@@ -407,12 +408,12 @@ export async function snapshot(
     ...plan,
     business: { id, name, currency, timeZone, settings },
     menu: me.owner ? menu : withoutMenuCosts(menu),
-    shift: active ? presentShift(active, currency) : null,
+    shift: active ? withCurrentShiftStockNames(presentShift(active, currency), menu, settings?.stockItems) : null,
     offlineReversalKey: await reversalPublicKey(tx, business),
     soldOut: active?.soldOut ?? [],
     recoveryTillIds,
     shifts: recent.map((row) =>
-      row.closedAt ? closedShift(row, currency) : presentShift(row, currency),
+      row.closedAt ? closedShift(row, currency) : withCurrentShiftStockNames(presentShift(row, currency), menu, settings?.stockItems),
     ),
     expenses: recent.length
       ? (
