@@ -564,7 +564,7 @@ export function ShiftScreen({
   /** For an owner: a Stock left row opens the item's own sheet, as in Recipes. */
   editor?: EditorProps;
 }) {
-  const schedule = { ...scheduleProps, onEditExpense, onUnexpense };
+  const schedule = { ...scheduleProps, editor, onEditExpense, onUnexpense };
   const { state, onSales } = schedule;
   const [closing, setClosing] = useState<string | null>(null);
   const [bookingId, setBookingId] = useState<string | null>(null);

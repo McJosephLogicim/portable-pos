@@ -1173,6 +1173,7 @@ export function Workspace() {
                 open(SELL);
               }}
               onLeaderboard={() => open({ tab: "schedule", leaderboard: true })}
+              editor={canManageRecipes ? editor : undefined}
             />
           );
           break;

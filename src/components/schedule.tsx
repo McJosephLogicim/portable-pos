@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ShiftBoothPhotos } from "./booth-photos";
 import { SavedClosingNeeds } from "./closing-needs";
 import { ShiftStockStatus } from "./shift-stock";
+import type { EditorProps } from "./settings";
 import {
   CalendarDays,
   CalendarPlus,
@@ -105,6 +106,8 @@ export interface ScheduleProps {
   onUnexpense?: (id: string) => Promise<void>;
   onStart?: (bookingId: string) => void;
   onJoin?: (shiftId: string) => Promise<void>;
+  /** For an owner: a stock row opens the item's own sheet, as in Recipes. */
+  editor?: EditorProps;
 }
 
 const weekdayLetters = ["S", "M", "T", "W", "T", "F", "S"];
@@ -764,7 +767,7 @@ function BookingSheet({
             onSales={salesHistory.records ? undefined : (payment) => props.onSales({ filter: { shift: [b.id], payment: [payment] } })}
           />
         )}
-        {till && <><ShiftStockStatus shift={till} sales={state.sales} menu={state.menu} /><SavedClosingNeeds needs={till.closingNeeds} /><ShiftBoothPhotos shift={till} /></>}
+        {till && <><ShiftStockStatus shift={till} props={props} /><SavedClosingNeeds needs={till.closingNeeds} /><ShiftBoothPhotos shift={till} /></>}
 
         {(error || reopen.error) && (
           <p className="alert" role="alert">
@@ -1822,7 +1825,7 @@ function TillDetailsSheet({ till, props, onClose }: { till: Shift; props: Schedu
           hideEmpty
           onSales={(payment) => onSales({ filter: { shift: [shiftKey(till)], payment: [payment] } })}
         />
-        <ShiftStockStatus shift={till} sales={state.sales} menu={state.menu} />
+        <ShiftStockStatus shift={till} props={props} />
         <SavedClosingNeeds needs={till.closingNeeds} />
         <ShiftBoothPhotos shift={till} />
         {reopen.error && <p className="alert" role="alert">{reopen.error}</p>}

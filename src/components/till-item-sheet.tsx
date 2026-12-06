@@ -22,7 +22,8 @@ export function tillItemKind(editor: EditorProps, stockId: string) {
 
 export function TillItemSheet({ editor, shift, stockId, onClose }: {
   editor: EditorProps;
-  shift: Shift;
+  /** The open till on this phone, so "Left this shift" can change it. Null opens the item without it. */
+  shift: Shift | null;
   stockId: string;
   onClose: () => void;
 }) {
@@ -40,8 +41,8 @@ export function TillItemSheet({ editor, shift, stockId, onClose }: {
         currency={business.currency}
         menu={editor.state.menu}
         menuCategories={settings.menuCategories}
-        liveShift
-        counted={Object.keys(stockLeft(shift, []))}
+        liveShift={Boolean(shift)}
+        counted={shift ? Object.keys(stockLeft(shift, [])) : []}
         stockItems={settings.stockItems}
         pricing={settings.pricing}
         canCreateStock
@@ -60,7 +61,7 @@ export function TillItemSheet({ editor, shift, stockId, onClose }: {
   return (
     <StockSheet
       item={kind.item}
-      live={stockReplay(shift, editor.state.sales)}
+      live={shift ? stockReplay(shift, editor.state.sales) : undefined}
       stockItems={list}
       stockLists={stockListsOf(settings)}
       currency={business.currency}

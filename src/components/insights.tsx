@@ -9,6 +9,7 @@ import { paymentAmounts } from "@/lib/report";
 import { paymentNames, salePayments, type MethodTotal } from "@/lib/domain";
 import { bestSellers, salesByHour } from "@/lib/insights";
 import type { Product, RegisterState } from "@/lib/types";
+import { ReceiptSheet } from "./receipt";
 import { ShiftRecordList, type ShiftRecordStatus } from "./shift-record-list";
 import { buzz, EmptyRow, formatMoney, Money, progressStyle, Sheet } from "./ui";
 import styles from "./operations.module.css";
@@ -168,7 +169,15 @@ export function SalesSheet({
     return new Map([...new Set(sales.map((sale) => sale.shiftId))].map((id) => [id, itemPhotos(tills.get(id)?.menu ?? [])]));
   }, [sales, state.shifts, state.shift]);
   const photos = useMemo(() => itemPhotos(state.menu), [state.menu]);
+  const tills = useMemo(
+    () => new Map([...state.shifts, ...(state.shift ? [state.shift] : [])].map((till) => [till.id, till])),
+    [state.shifts, state.shift],
+  );
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = sales.find((sale) => sale.id === openId);
+  const openTill = open && tills.get(open.shiftId);
   return (
+    <>
     <Sheet
       title={title}
       onClose={onClose}
@@ -190,8 +199,11 @@ export function SalesSheet({
         hasRecords={sales.length > 0}
         empty={<EmptyRow object="salesReceipt" title="No sales yet" detail="Sales recorded for this shift will show here." />}
       >
-        {sales.map((sale) => (
-          <div key={sale.id} className="list-row sale-receipt-row">
+        {sales.map((sale) => {
+          const Row = tills.has(sale.shiftId) ? "button" : "div";
+          return (
+          <Row key={sale.id} className="list-row sale-receipt-row"
+            {...(Row === "button" ? { type: "button" as const, "aria-haspopup": "dialog" as const, onClick: () => { buzz.tap(); setOpenId(sale.id); } } : {})}>
             <ReceiptItemPreviews lines={sale.lines} photos={shiftPhotos.get(sale.shiftId)} fallbackPhotos={photos} />
             <span className="grow stack gap-4" style={{ minWidth: 0 }}>
               <span className="sale-item-names">
@@ -202,10 +214,25 @@ export function SalesSheet({
               </span>
             </span>
             <Money value={sale.total} currency={currency} />
-          </div>
-        ))}
+            {Row === "button" && <ChevronRight size={18} className="chev" aria-hidden />}
+          </Row>
+          );
+        })}
       </ShiftRecordList>
     </Sheet>
+    {open && openTill && (
+      <ReceiptSheet
+        sale={open}
+        shift={openTill}
+        business={state.business!}
+        photos={new Map([...photos, ...(shiftPhotos.get(open.shiftId) ?? [])])}
+        pending={state.pending.some((event) => event.id === open.id)}
+        canReverse={false}
+        onReverse={async () => {}}
+        onClose={() => setOpenId(null)}
+      />
+    )}
+    </>
   );
 }
 
