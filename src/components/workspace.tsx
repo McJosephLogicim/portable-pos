@@ -1156,7 +1156,10 @@ export function Workspace() {
           break;
         case "schedule":
           page = screen.leaderboard ? (
-            <LeaderboardPage state={state} demo={demo} onBack={back} onProfile={(memberId) => open({ tab: "profile", memberId })} />
+            <LeaderboardPage
+              state={state} demo={demo} onBack={back} onProfile={(memberId) => open({ tab: "profile", memberId })}
+              onSales={onSales} onLoadBookingRecords={demo ? undefined : bookingRecords}
+            />
           ) : (
             <ScheduleScreen
               state={state} online={online} demo={demo} sharedSchedule={screen.shared ?? null}

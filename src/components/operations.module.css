@@ -446,3 +446,11 @@
 .cashOnHand :global(.tile-num) {
   font-variant-numeric: tabular-nums;
 }
+
+.tileButton {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}

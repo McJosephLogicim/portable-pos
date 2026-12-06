@@ -1788,10 +1788,14 @@ function TillDetailsSheet({ till, props, onClose }: { till: Shift; props: Schedu
           <p className="label">{hours}{till.openedBy ? ` · ${till.openedBy}` : ""}</p>
         </div>
         <div className="card card-list">
-          <div className="list-row">
+          <button type="button" className="list-row" aria-haspopup="dialog" onClick={() => {
+            buzz.tap();
+            setShowSales(true);
+          }}>
             <span className="grow">Sales</span>
             <Money value={totals.total} currency={currency} />
-          </div>
+            <ChevronRight size={16} className="chev" aria-hidden />
+          </button>
           {till.difference !== undefined && (
             <div className="list-row"><DrawerDifference value={till.difference} currency={currency} /></div>
           )}
