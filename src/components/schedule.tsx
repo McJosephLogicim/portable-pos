@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ShiftBoothPhotos } from "./booth-photos";
 import { SavedClosingNeeds } from "./closing-needs";
+import { ShiftStockStatus } from "./shift-stock";
 import {
   CalendarDays,
   CalendarPlus,
@@ -763,7 +764,7 @@ function BookingSheet({
             onSales={salesHistory.records ? undefined : (payment) => props.onSales({ filter: { shift: [b.id], payment: [payment] } })}
           />
         )}
-        {till && <><SavedClosingNeeds needs={till.closingNeeds} /><ShiftBoothPhotos shift={till} /></>}
+        {till && <><ShiftStockStatus shift={till} sales={state.sales} menu={state.menu} /><SavedClosingNeeds needs={till.closingNeeds} /><ShiftBoothPhotos shift={till} /></>}
 
         {(error || reopen.error) && (
           <p className="alert" role="alert">
@@ -1817,6 +1818,7 @@ function TillDetailsSheet({ till, props, onClose }: { till: Shift; props: Schedu
           hideEmpty
           onSales={(payment) => onSales({ filter: { shift: [shiftKey(till)], payment: [payment] } })}
         />
+        <ShiftStockStatus shift={till} sales={state.sales} menu={state.menu} />
         <SavedClosingNeeds needs={till.closingNeeds} />
         <ShiftBoothPhotos shift={till} />
         {reopen.error && <p className="alert" role="alert">{reopen.error}</p>}

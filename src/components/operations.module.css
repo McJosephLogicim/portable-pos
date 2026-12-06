@@ -446,3 +446,7 @@
 .cashOnHand :global(.tile-num) {
   font-variant-numeric: tabular-nums;
 }
+
+.stockState {
+  justify-content: flex-end;
+}
