@@ -1242,6 +1242,7 @@ export function Workspace() {
               onSell={previous?.tab === "sell" ? back : () => go("sell")}
               sellLabel={previous?.tab === "sell" ? "Back to selling" : "Go to Sell"}
               onGoMenu={canManageRecipes ? () => open({ tab: "recipes", page: "menu" }) : undefined}
+              editor={canManageRecipes ? editor : undefined}
             />
           );
           break;
