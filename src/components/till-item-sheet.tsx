@@ -3,33 +3,37 @@
 import { saveMenuItem, stockLeft, stockReplay } from "@/lib/domain";
 import { isSimpleMode } from "@/lib/settings";
 import { stockListsOf } from "@/lib/stock-lists";
-import type { Shift } from "@/lib/types";
 import { ItemSheet } from "./menu-settings";
 import { useCommit, type EditorProps } from "./settings";
 import { StockSheet } from "./stock-settings";
 
 /**
- * The sheet a Stock left row stands for, as Recipes opens it: a stock, prep or equipment
- * item's StockSheet, or a counted menu item's ItemSheet. Returns null for an item that
- * exists only on this till, which has no sheet of its own.
+ * The sheet an item's photo opens, as Recipes opens it: a stock, prep or equipment item's
+ * StockSheet, or a menu item's ItemSheet. A stock row (`sold` false) is a menu item only when
+ * the item counts itself; an Items sold row is always one. Returns null for an item that exists
+ * only on a till, which has no sheet of its own.
  */
-export function tillItemKind(editor: EditorProps, stockId: string) {
-  const product = editor.state.menu.find((p) => p.id === stockId && p.stock && !p.uses?.length);
+export function tillItemKind(editor: EditorProps, stockId: string, sold = false) {
+  const product = editor.state.menu.find((p) => p.id === stockId && (sold || (p.stock && !p.uses?.length)));
   if (product) return { product } as const;
+  if (sold) return null;
   const item = editor.state.business?.settings.stockItems?.find((i) => i.id === stockId);
   return item ? { item } as const : null;
 }
 
-export function TillItemSheet({ editor, shift, stockId, onClose }: {
+export function TillItemSheet({ editor, stockId, sold = false, onClose }: {
   editor: EditorProps;
-  shift: Shift;
   stockId: string;
+  /** Opened from an Items sold row: always the menu item. */
+  sold?: boolean;
   onClose: () => void;
 }) {
   const commit = useCommit(editor);
   const business = editor.state.business!;
   const settings = business.settings;
-  const kind = tillItemKind(editor, stockId);
+  // Like Recipes, the live figures are the open till on this phone, whichever shift the row is from.
+  const shift = editor.state.shift && !editor.state.shift.closedAt ? editor.state.shift : undefined;
+  const kind = tillItemKind(editor, stockId, sold);
   if (!kind) return null;
   if ("product" in kind) {
     const product = kind.product;
@@ -40,8 +44,8 @@ export function TillItemSheet({ editor, shift, stockId, onClose }: {
         currency={business.currency}
         menu={editor.state.menu}
         menuCategories={settings.menuCategories}
-        liveShift
-        counted={Object.keys(stockLeft(shift, []))}
+        liveShift={Boolean(shift)}
+        counted={shift ? Object.keys(stockLeft(shift, [])) : []}
         stockItems={settings.stockItems}
         pricing={settings.pricing}
         canCreateStock
@@ -60,7 +64,7 @@ export function TillItemSheet({ editor, shift, stockId, onClose }: {
   return (
     <StockSheet
       item={kind.item}
-      live={stockReplay(shift, editor.state.sales)}
+      live={shift && stockReplay(shift, editor.state.sales)}
       stockItems={list}
       stockLists={stockListsOf(settings)}
       currency={business.currency}

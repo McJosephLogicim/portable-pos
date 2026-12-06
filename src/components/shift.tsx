@@ -7,7 +7,7 @@ import { lastClosedShift, openingStockModel, rentExpenseProblem, shiftTotals, st
 import type { Closing, Opening } from "@/lib/demo";
 import { shiftStock, unitText } from "@/lib/stock";
 import { itemPhotos } from "@/lib/item-photos";
-import { ItemPreview } from "./item-preview";
+import { PhotoRow } from "./item-preview";
 import { BoothPhotos } from "./booth-photos";
 import { ClosingNeeds } from "./closing-needs";
 import { checkClosingNeeds, closingNeedsForShift } from "@/lib/closing-needs";
@@ -561,10 +561,8 @@ export function ShiftScreen({
   onBack: () => void;
   openingId?: string;
   sellLabel: string;
-  /** For an owner: a Stock left row opens the item's own sheet, as in Recipes. */
-  editor?: EditorProps;
 }) {
-  const schedule = { ...scheduleProps, onEditExpense, onUnexpense };
+  const schedule = { ...scheduleProps, onEditExpense, onUnexpense, editor };
   const { state, onSales } = schedule;
   const [closing, setClosing] = useState<string | null>(null);
   const [bookingId, setBookingId] = useState<string | null>(null);
@@ -719,11 +717,9 @@ export function ShiftScreen({
                 const opened = replay!.start[id];
                 const out = left <= 0 || replay!.short.has(id);
                 return (
-                  <button type="button" className="list-row" key={id} aria-haspopup="dialog" {...blocked(countBlocked)}
-                    onClick={() => editor && tillItemKind(editor, id)
-                      ? setItemSheet(id)
-                      : setEditingCount({ kind: "stock", shiftId: shift.id, stockId: id })}>
-                    <ItemPreview name={name} image={stockPhotos.get(id)} />
+                  <PhotoRow key={id} name={name} image={stockPhotos.get(id)} aria-haspopup="dialog" {...blocked(countBlocked)}
+                    onPhoto={editor && tillItemKind(editor, id) ? () => setItemSheet(id) : undefined}
+                    onClick={() => { buzz.tap(); setEditingCount({ kind: "stock", shiftId: shift.id, stockId: id }); }}>
                     <span className="grow stack">
                       <span className="ellipsis">{name}</span>
                       <span className="meter" aria-hidden="true">
@@ -734,7 +730,7 @@ export function ShiftScreen({
                       {out ? "Ran out" : `${unitText(left, item?.unit ?? "piece")} left`}
                     </span>
                     <ChevronRight size={16} className="chev" aria-hidden />
-                  </button>
+                  </PhotoRow>
                 );
               })}
               {remainingStock.length > 5 && (
@@ -757,7 +753,7 @@ export function ShiftScreen({
             />
           )}
           {editor && itemSheet && (
-            <TillItemSheet key={itemSheet} editor={editor} shift={shift} stockId={itemSheet} onClose={() => setItemSheet(null)} />
+            <TillItemSheet key={itemSheet} editor={editor} stockId={itemSheet} onClose={() => setItemSheet(null)} />
           )}
           {showSales && (
             <SalesSheet
@@ -777,10 +773,11 @@ export function ShiftScreen({
             menu={shift.menu}
             currency={currency}
             title="this till"
+            editor={editor}
             onSales={(productId) => onSales({ filter: { shift: [shiftKey(shift)], item: [productId] } })}
           />
           <ByPayment
-            key={shift.id}
+            key={"payments-" + shift.id}
             state={state}
             methods={totals.methods}
             receipts={shiftReceipts(state, [shift.id])}
