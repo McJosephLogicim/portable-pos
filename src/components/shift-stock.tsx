@@ -15,7 +15,6 @@ import { shiftCurrency } from "./receipt";
 import type { ScheduleProps } from "./schedule";
 import { StockActivityList } from "./stock-activity";
 import { TillCountEditor } from "./till-count-editor";
-import { TillItemSheet, tillItemKind } from "./till-item-sheet";
 import { buzz, Explain, Sheet } from "./ui";
 import styles from "./operations.module.css";
 
@@ -23,11 +22,11 @@ const SHOWN = 5;
 const levelText: Record<StockLevel, string> = { out: "Ran out", low: "Low", ok: "In stock" };
 
 /**
- * Where each stock item stands on a shift, out and low first. A row opens what the Till opens:
- * the item's own sheet for an owner, Adjust stock on the till running here, or else its activity.
+ * Where each stock item stands on a shift, out and low first. A row opens the item's activity;
+ * someone on the shift, on the phone running its till, also gets Add, Remove and Set total.
  */
-export function ShiftStockStatus({ shift, props }: { shift: Shift; props: ScheduleProps }) {
-  const { state, editor } = props;
+export function ShiftStockStatus({ shift, props, assigned }: { shift: Shift; props: ScheduleProps; assigned: boolean }) {
+  const { state } = props;
   const [all, setAll] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const rows = shiftStockStatus(shift, state.sales);
@@ -36,7 +35,7 @@ export function ShiftStockStatus({ shift, props }: { shift: Shift; props: Schedu
   const here = state.shift && !state.shift.closedAt && state.shift.id === shift.id ? state.shift : null;
   const closing = here && state.closingShiftId === here.id ? "This till is closing." : false;
   const row = rows.find((r) => r.id === picked);
-  const opens = row && (editor && tillItemKind(editor, row.id) ? "item" : here ? "count" : "activity");
+  const opens = row && (here && assigned ? "count" : "activity");
   const onSales = (productIds: string[]) => props.onSales({ filter: { shift: [shiftKey(shift)], item: productIds } });
   const out = rows.filter((row) => row.level === "out").length;
   const low = rows.filter((row) => row.level === "low").length;
@@ -58,7 +57,7 @@ export function ShiftStockStatus({ shift, props }: { shift: Shift; props: Schedu
       </div>
       <div className="card card-list">
         {(all ? rows : rows.slice(0, SHOWN)).map((row) => (
-          <button type="button" className="list-row" key={row.id} aria-haspopup="dialog" {...blocked(closing)}
+          <button type="button" className="list-row" key={row.id} aria-haspopup="dialog" {...blocked(assigned && closing)}
             onClick={() => { buzz.tap(); setPicked(row.id); }}>
             <ItemPreview name={row.name} image={photos.get(row.id)} />
             <span className="grow stack">
@@ -84,9 +83,6 @@ export function ShiftStockStatus({ shift, props }: { shift: Shift; props: Schedu
           </button>
         )}
       </div>
-      {row && opens === "item" && editor && (
-        <TillItemSheet key={row.id} editor={editor} shift={here} stockId={row.id} onClose={() => setPicked(null)} />
-      )}
       {row && opens === "count" && here && (
         <TillCountEditor
           key={row.id} kind="stock" stockId={row.id} shift={here} state={state} currency={shiftCurrency(here, state.business!)}
