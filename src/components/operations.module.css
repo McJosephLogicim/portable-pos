@@ -5,8 +5,17 @@
   gap: 12px;
 }
 
+.tillDrawerWrap {
+  container-type: inline-size;
+}
+
+/*
+ * The total never wraps. --chars is its length: the mascot gives up room for a long
+ * amount (down to 104px), then the amount shrinks to fit the column left of it.
+ */
 .tillDrawer {
-  --drawer-popo-size: clamp(142px, 47vw, 212px);
+  --amount-room: calc(var(--chars, 6) * 0.5 * 32px + 30px);
+  --drawer-popo-size: clamp(104px, min(47vw, 100cqi - 25px - var(--amount-room)), 212px);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -25,12 +34,12 @@
 .tillDrawer .tillDrawerTotal {
   position: relative;
   z-index: 1;
+  container-type: inline-size;
 }
 
 .tillDrawer .tillDrawerTotal :global(.big-num) {
-  font-size: clamp(34px, 10.3vw, 40px);
-  white-space: normal;
-  overflow-wrap: anywhere;
+  font-size: clamp(18px, calc((100cqi - 30px) / (var(--chars, 6) * 0.5)), 40px);
+  white-space: nowrap;
 }
 
 .editFloat {

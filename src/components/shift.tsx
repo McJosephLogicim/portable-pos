@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type CSSProperties } from "react";
 import { CalendarDays, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, FileText, Wallet } from "lucide-react";
 import type { Booking, ClosingNeed, ClosingNeedInput, ExpenseInput, RegisterState, Shift } from "@/lib/types";
 import { lastClosedShift, openingStockModel, rentExpenseProblem, shiftTotals, stockLeft, stockReplay } from "@/lib/domain";
@@ -641,13 +641,15 @@ export function ShiftScreen({
       )}
       {shift && totals ? (
         <>
-          <div className={`hero ${styles.tillDrawer}`}>
+          <div className={styles.tillDrawerWrap}>
+          <div className={`hero ${styles.tillDrawer}`} style={{ "--chars": formatMoney(totals.total, currency).length } as CSSProperties}>
             <div className={`stack gap-10 ${styles.tillDrawerTotal}`}>
               <h1 className="hero-label">Total sales</h1>
               <SalesFigure value={total} currency={currency} className="big-num" inline onOpen={() => setShowSales(true)} />
               <span className="hero-label">Since {time.format(new Date(shift.openedAt))}</span>
             </div>
             <Popo key={shift.id} motion="curiousPeek" size={212} className={styles.drawerMascot} />
+          </div>
           </div>
           <section className={`card card-pad ${styles.cashOnHand}`} aria-label="Cash on hand">
             <span className="label title-help">

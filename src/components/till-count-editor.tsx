@@ -72,7 +72,7 @@ export function TillCountEditor({ kind, stockId, shift, state, currency, onSave,
   }
 
   return (
-    <Sheet title={isCash ? "Cash float" : "Adjust stock"} onClose={onClose} busy={busy}
+    <Sheet title={isCash ? "Cash float" : stockId && item ? item.name : "Adjust stock"} onClose={onClose} busy={busy}
       footer={<button className="btn block" disabled={busy} {...blocked(reason || sourceReason)} onClick={() => void run(async () => {
         if (amount === undefined || reason || sourceReason) return false;
         await onSave(isCash
@@ -83,7 +83,7 @@ export function TillCountEditor({ kind, stockId, shift, state, currency, onSave,
         return true;
       })}>{busy ? "Saving…" : "Save changes"}</button>}
     >
-      {!isCash && (
+      {!isCash && !(stockId && item) && (
         <label className="field">Stock item
           <select className="input" value={itemId} onChange={(e) => select(e.target.value, mode)}>
             {initial.items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
