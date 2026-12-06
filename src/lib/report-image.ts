@@ -117,7 +117,6 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   const success = v("--success", "#1e9e5a");
   const px = (name: string, fallback: number) => parseFloat(v(name, "")) || fallback;
   const rLg = Math.min(px("--radius-lg", 24), 28);
-  const rSm = Math.min(px("--radius-sm", 14), 18);
 
   const m = document.createElement("canvas").getContext("2d")!;
   const width = (text: string, f: string) => {
@@ -267,13 +266,13 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     const where = [r.date, r.hours].join(" · ");
     ops.push((ctx) => {
       const size = 44;
-      if (logo) cover(ctx, logo, G, t, size, size, rSm);
+      if (logo) cover(ctx, logo, G, t, size, size, size / 2);
       else {
         const g = ctx.createLinearGradient(0, t, 0, t + size);
         g.addColorStop(0, "#3a3a3a");
         g.addColorStop(1, "#0e0e0e");
         ctx.fillStyle = accent === "#0a0a0a" ? g : accent;
-        rr(ctx, G, t, size, size, rSm);
+        rr(ctx, G, t, size, size, size / 2);
         ctx.fill();
         ctx.textBaseline = "middle";
         text(ctx, initials(r.business.name), G + size / 2, t + size / 2 + 0.5, font(16, 500), onAccent, "center");
@@ -700,9 +699,9 @@ export async function leaderboardImage(report: LeaderboardShare): Promise<Blob> 
   glow(W / 2, 0, W * 0.72, 196, "#244992");
 
   if (logo) {
-    cover(ctx, logo, G, 22, 38, 38, 10);
+    cover(ctx, logo, G, 22, 38, 38, 19);
   } else {
-    box(G, 22, 38, 38, 10, color("--accent", "#0a0a0a"));
+    box(G, 22, 38, 38, 19, color("--accent", "#0a0a0a"));
     text(initials(report.business.name), G + 19, 41, 14, 600, color("--on-accent", "#fff"), 32, "center");
   }
   text(report.business.name, G + 50, 41, 17, 600, palette.ink, CARD - 50);
