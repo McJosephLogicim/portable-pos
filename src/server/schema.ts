@@ -128,7 +128,9 @@ export const sales = register
       createdAt: date("created_at").notNull(),
       lines: jsonb().$type<ReceiptLine[]>().notNull(),
       subtotal: money("subtotal"),
+      // Receipts from before discounts could stack. New receipts use discounts.
       discount: jsonb().$type<NonNullable<Sale["discount"]>>(),
+      discounts: jsonb().$type<NonNullable<Sale["discounts"]>>(),
       total: money("total").notNull(),
       tender: text().$type<Tender>().notNull(),
       payment: jsonb().$type<Sale["payment"]>(),

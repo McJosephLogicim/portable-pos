@@ -30,7 +30,7 @@ const sale = (tender: string, received: number, discountId?: string, proofs?: st
     cart: [{ productId: "taho", optionIds: [], quantity: 2 }],
     soldOut: [],
     tender,
-    discountId,
+    discountIds: discountId ? discountId.split(",") : undefined,
     received,
     createdAt: new Date().toISOString(),
   });
@@ -53,16 +53,56 @@ test("a discount comes off the subtotal and is kept on the receipt", () => {
   const paid = sale("gcash", 7200, "senior-pwd", ["/api/proofs/" + crypto.randomUUID()]);
   assert.equal(paid.proofs!.length, 1);
   assert.equal(paid.subtotal, 9000);
-  assert.deepEqual(paid.discount, {
+  assert.deepEqual(paid.discounts, [{
     id: "senior-pwd",
     name: "Senior / PWD",
     amount: 1800,
-  });
+  }]);
   assert.equal(paid.total, 7200);
   assert.equal(paid.payment.name, "GCash");
   assert.throws(() => sale("gcash", 9000, "senior-pwd", ["x"]), /exact amount/);
   assert.throws(() => sale("cash", 9000, "staff"), /discount/);
   assert.throws(() => sale("paypal", 9000), /payment method/);
+});
+
+test("discounts stack on the subtotal and never take off more than it", () => {
+  const stacked = {
+    ...shift,
+    settings: {
+      ...shift.settings,
+      discounts: [
+        ...shift.settings.discounts,
+        { id: "promo", name: "Promo", type: "fixed" as const, value: 1000, on: true },
+        { id: "half", name: "Half off", type: "percent" as const, value: 50, on: true },
+        { id: "staff", name: "Staff", type: "percent" as const, value: 40, on: true },
+      ],
+    },
+  };
+  const make = (discountIds: string[], received: number, proofs?: string[]) =>
+    makeSale({
+      id: crypto.randomUUID(),
+      shift: stacked,
+      sequence: 1,
+      cart: [{ productId: "taho", optionIds: [], quantity: 2 }],
+      soldOut: [],
+      tender: "cash",
+      discountIds,
+      received,
+      proofs,
+      createdAt: new Date().toISOString(),
+    });
+  const id = "/api/proofs/" + crypto.randomUUID();
+  // 20% of 90.00 plus 10.00, kept in the shift's discount order.
+  const two = make(["promo", "senior-pwd"], 6200, [id]);
+  assert.deepEqual(two.discounts!.map((d) => [d.id, d.amount]), [["senior-pwd", 1800], ["promo", 1000]]);
+  assert.equal(two.total, 6200);
+  assert.throws(() => make(["promo", "senior-pwd"], 6200), /Senior \/ PWD ID/);
+  // 50% + 40% + 10.00 would pass the subtotal: the last one only takes what's left.
+  const capped = make(["half", "staff", "promo"], 0);
+  assert.deepEqual(capped.discounts!.map((d) => d.amount), [1000, 4500, 3500]);
+  assert.equal(capped.total, 0);
+  const totals = shiftTotals(stacked, [two, capped]);
+  assert.equal(totals.discounts, 2800 + 9000);
 });
 
 test("a method set to need a photo can't complete without one", () => {

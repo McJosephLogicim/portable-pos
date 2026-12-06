@@ -9,6 +9,7 @@ import type {
   ReceiptLine,
   ReceiptStockUse,
   Sale,
+  SaleDiscount,
   SalePart,
   Booking,
   Shift,
@@ -558,7 +559,8 @@ interface SaleInput {
   cart: CartLine[];
   soldOut: string[];
   tender: Tender;
-  discountId?: string;
+  /** Discounts picked for the sale. They stack, each worked out on the subtotal. */
+  discountIds?: string[];
   /** What was handed over for the last part, `tender`. It covers the rest of the total. */
   received: number;
   /** Parts paid before the last one, when the customer split the payment. */
@@ -575,11 +577,23 @@ interface SaleInput {
   recorded?: boolean;
 }
 
-/** How many proof photos a sale needs: one per payment part that asks for it, one for the discount. */
-export function proofsNeeded(shift: Shift, tender: Tender, discountId?: string, parts: SplitInput[] = []) {
-  const discount = discountId ? shift.settings.discounts.find((d) => d.id === discountId) : undefined;
+/** How many proof photos a sale needs: one per payment part that asks for it, one per discount that does. */
+export function proofsNeeded(shift: Shift, tender: Tender, discountIds: string[] = [], parts: SplitInput[] = []) {
   const paid = [...parts.map((p) => p.tender), tender];
-  return paid.filter((id) => shift.settings.payments.find((p) => p.id === id)?.proof).length + (discount?.proof ? 1 : 0);
+  return (
+    paid.filter((id) => shift.settings.payments.find((p) => p.id === id)?.proof).length +
+    discountIds.filter((id) => shift.settings.discounts.find((d) => d.id === id)?.proof).length
+  );
+}
+
+/** Every discount on a receipt, including receipts saved with a single discount. */
+export function saleDiscounts(sale: Pick<Sale, "discounts" | "discount">): SaleDiscount[] {
+  return sale.discounts ?? (sale.discount ? [sale.discount] : []);
+}
+
+/** "Senior / PWD + Staff" for a receipt's discounts. */
+export function discountNames(sale: Pick<Sale, "discounts" | "discount">) {
+  return saleDiscounts(sale).map((d) => d.name).join(" + ");
 }
 
 /** An earlier part of a split payment: some of the total, paid in one method. */
@@ -609,21 +623,33 @@ function salePart(method: PaymentMethod, amount: number): SalePart {
   };
 }
 
-/** Subtotal, discount and total for a cart, using the shift's own discount list. */
+/**
+ * Subtotal, discounts and total for a cart, using the shift's own discount list.
+ * Discounts stack: each is worked out on the subtotal, the same way a single discount is,
+ * and together they never take off more than the subtotal.
+ */
 export function priceOrder(
   shift: Shift,
   lines: ReceiptLine[],
-  discountId?: string,
+  discountIds: string[] = [],
 ) {
   const subtotal = totalLines(lines);
-  if (!discountId) return { subtotal, total: subtotal };
-  const found = shift.settings.discounts.find((d) => d.id === discountId);
-  if (!found) throw Error("That discount is not available this shift.");
-  const amount = discountAmount(found, subtotal);
+  const wanted = new Set(discountIds);
+  if (wanted.size > 20) throw Error("Pick 20 discounts at most.");
+  for (const id of wanted)
+    if (!shift.settings.discounts.some((d) => d.id === id)) throw Error("That discount is not available this shift.");
+  let left = subtotal;
+  const discounts: SaleDiscount[] = shift.settings.discounts
+    .filter((d) => wanted.has(d.id))
+    .map((found) => {
+      const amount = Math.min(left, discountAmount(found, subtotal));
+      left -= amount;
+      return { id: found.id, name: found.name, amount };
+    });
   return {
     subtotal,
-    discount: { id: found.id, name: found.name, amount },
-    total: subtotal - amount,
+    ...(discounts.length ? { discounts } : {}),
+    total: left,
   };
 }
 
@@ -647,10 +673,10 @@ export function makeSale(input: SaleInput): Sale {
     stockUses: recipes.get(line.productId) ?? [],
   }));
   if (input.stock && !input.recorded) checkStock(input.shift, lines, input.stock);
-  const { subtotal, discount, total } = priceOrder(
+  const { subtotal, discounts, total } = priceOrder(
     input.shift,
     lines,
-    input.discountId,
+    input.discountIds,
   );
   const earlier = parts.reduce((sum, part) => sum + part.amount, 0);
   if (parts.length && earlier >= total) throw Error("The split parts cover more than the total. Remove a part.");
@@ -670,7 +696,7 @@ export function makeSale(input: SaleInput): Sale {
     createdAt: input.createdAt,
     lines,
     subtotal,
-    ...(discount ? { discount } : {}),
+    ...(discounts ? { discounts } : {}),
     total,
     tender: method.id,
     payment: (({ amount: _, ...payment }) => payment)(salePart(method, due)),
@@ -681,12 +707,14 @@ export function makeSale(input: SaleInput): Sale {
   if (new TextEncoder().encode(JSON.stringify(sale)).length > 1_000_000)
     throw Error("This order is too large for a single receipt.");
   const proofs = input.proofs ?? [];
-  if (!input.recorded && proofs.length < proofsNeeded(input.shift, input.tender, input.discountId, input.parts))
+  if (!input.recorded && proofs.length < proofsNeeded(input.shift, input.tender, input.discountIds, input.parts)) {
+    const needsId = discounts?.find((d) => input.shift.settings.discounts.find((s) => s.id === d.id)?.proof);
     throw Error(
-      discount && input.shift.settings.discounts.find((d) => d.id === discount.id)?.proof
-        ? `Take a photo of the ${discount.name} ID first.`
+      needsId
+        ? `Take a photo of the ${needsId.name} ID first.`
         : `Take a photo of the ${(parts.find((p) => methodFor(p.id)?.proof) ?? method).name} payment first.`,
     );
+  }
   if (proofs.length) sale.proofs = proofs.slice(0, 8);
   return sale;
 }
@@ -762,7 +790,7 @@ export function totalsForRecords(payments: PaymentMethod[], sales: Sale[], expen
       if (payment.kind === "cash") result.cash += amount;
     }
     result.total += sale.total;
-    result.discounts += sale.discount?.amount ?? 0;
+    for (const d of saleDiscounts(sale)) result.discounts += d.amount;
     result.count++;
   }
   result.methods = [...methods.values()];

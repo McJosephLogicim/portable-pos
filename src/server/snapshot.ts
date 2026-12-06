@@ -104,11 +104,12 @@ function closedShift(row: typeof shifts.$inferSelect, currency: string) {
 }
 
 export function presentSale(row: typeof sales.$inferSelect): Sale {
-  const { subtotal, discount, payment, proofs, splits, ...rest } = row;
+  const { subtotal, discount, discounts, payment, proofs, splits, ...rest } = row;
+  const taken = discounts ?? (discount ? [discount] : []);
   return {
     ...rest,
     subtotal: subtotal ?? row.total,
-    ...(discount ? { discount } : {}),
+    ...(taken.length ? { discounts: taken } : {}),
     payment: payment ?? legacyPayment(row.tender),
     createdAt: new Date(row.createdAt).toISOString(),
     reversedAt: row.reversedAt

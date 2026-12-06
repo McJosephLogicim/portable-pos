@@ -102,7 +102,9 @@ const sale = z.object({
   // A hint for pre-versioned clients to find an existing menu revision.
   subtotal: amount.optional(),
   tender: key,
-  // Only the discount's id is trusted. Its amount is recomputed from the shift.
+  // Only each discount's id is trusted. Amounts are recomputed from the shift.
+  discounts: z.array(z.object({ id: key })).min(1).max(20).optional(),
+  // Sent by phones from before discounts could stack.
   discount: z.object({ id: key }).optional(),
   received: amount,
   // Only each method and its amount are trusted. Names come from the shift's methods.

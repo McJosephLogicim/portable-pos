@@ -295,7 +295,10 @@ export interface Sale {
   createdAt: string;
   lines: ReceiptLine[];
   subtotal: number;
-  discount?: { id: string; name: string; amount: number };
+  /** Every discount taken off, in the shift's discount order. Read with saleDiscounts(). */
+  discounts?: SaleDiscount[];
+  /** Receipts saved before a sale could take more than one discount. */
+  discount?: SaleDiscount;
   total: number;
   tender: Tender;
   payment: Pick<PaymentMethod, "id" | "name" | "kind" | "icon" | "presetId">;
@@ -311,6 +314,11 @@ export interface Sale {
   reason?: string;
   /** Photos of the payment or discount ID. Data URLs until they sync. */
   proofs?: string[];
+}
+export interface SaleDiscount {
+  id: string;
+  name: string;
+  amount: number;
 }
 /** One method's share of a split sale. */
 export type SalePart = Sale["payment"] & { amount: number };
