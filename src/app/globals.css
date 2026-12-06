@@ -416,7 +416,7 @@ html:not([data-input="keyboard"]) [role="button"]:focus-visible,
   width: 40px;
   height: 40px;
   flex: none;
-  border-radius: 12px;
+  border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
   display: grid;
@@ -1821,8 +1821,7 @@ button.list-row:not(.sell-option):active {
 .mark {
   mask: var(--item-circle) center / 100% 100% no-repeat;
 }
-.account-bar[data-sell="true"] .mark,
-.sell-page :is(.photo-slot.has, .photo-full, .proof-thumb, .receipt-logo, .mark) {
+.sell-page :is(.photo-slot.has, .photo-full, .proof-thumb) {
   mask: none;
 }
 .proof-thumb, .check-photo {
@@ -2958,7 +2957,7 @@ button.list-row:not(.sell-option):active:not(:disabled):not([aria-disabled="true
 .receipt-logo {
   width: 52px;
   height: 52px;
-  border-radius: 14px;
+  border-radius: 50%;
   object-fit: cover;
   margin-bottom: 4px;
 }
