@@ -15,6 +15,8 @@ import { shiftCurrency } from "./receipt";
 import { JoinTillSheet, ShiftDetailsSheet, TillShiftsSheet, type ScheduleProps } from "./schedule";
 import { DrawerDifference, ShiftList } from "./shift-list";
 import { TillCountEditor } from "./till-count-editor";
+import { TillItemSheet, tillItemKind } from "./till-item-sheet";
+import type { EditorProps } from "./settings";
 import { CashCounter, type CashValue } from "./cash-count";
 import { ReportSheet } from "./report";
 import { Popo } from "./popo";
@@ -543,6 +545,7 @@ export function ShiftScreen({
   onBack,
   openingId,
   sellLabel,
+  editor,
   ...scheduleProps
 }: ScheduleProps & {
   onOpen: (opening: Opening) => Promise<void>;
@@ -558,6 +561,8 @@ export function ShiftScreen({
   onBack: () => void;
   openingId?: string;
   sellLabel: string;
+  /** For an owner: a Stock left row opens the item's own sheet, as in Recipes. */
+  editor?: EditorProps;
 }) {
   const schedule = { ...scheduleProps, onEditExpense, onUnexpense };
   const { state, onSales } = schedule;
@@ -570,6 +575,7 @@ export function ShiftScreen({
   const [linking, setLinking] = useState<string | null>(null);
   const [editingCount, setEditingCount] = useState<{ shiftId: string; kind: "stock" | "float"; stockId?: string } | null>(null);
   const [allStock, setAllStock] = useState(false);
+  const [itemSheet, setItemSheet] = useState<string | null>(null);
   const [showSales, setShowSales] = useState(false);
   const business = state.business!;
   const shift = state.shift && !state.shift.closedAt ? state.shift : null;
@@ -714,7 +720,9 @@ export function ShiftScreen({
                 const out = left <= 0 || replay!.short.has(id);
                 return (
                   <button type="button" className="list-row" key={id} aria-haspopup="dialog" {...blocked(countBlocked)}
-                    onClick={() => setEditingCount({ kind: "stock", shiftId: shift.id, stockId: id })}>
+                    onClick={() => editor && tillItemKind(editor, id)
+                      ? setItemSheet(id)
+                      : setEditingCount({ kind: "stock", shiftId: shift.id, stockId: id })}>
                     <ItemPreview name={name} image={stockPhotos.get(id)} />
                     <span className="grow stack">
                       <span className="ellipsis">{name}</span>
@@ -747,6 +755,9 @@ export function ShiftScreen({
                 schedule.onSaved(change.kind === "float" ? "Cash float updated" : "Stock updated");
               }}
             />
+          )}
+          {editor && itemSheet && (
+            <TillItemSheet key={itemSheet} editor={editor} shift={shift} stockId={itemSheet} onClose={() => setItemSheet(null)} />
           )}
           {showSales && (
             <SalesSheet
