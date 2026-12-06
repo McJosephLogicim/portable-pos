@@ -11,6 +11,24 @@ import { ensure } from "./errors";
 const key = z.string().trim().min(1).max(128);
 const name = z.string().trim().min(1).max(120);
 const pin = z.string().regex(/^\d{4,8}$/, "Use a 4 to 8 digit owner PIN.");
+const detailText = (max: number) => z.string().trim().max(max).optional();
+const idPhoto = z.string().max(512).regex(/^\/api\/proofs\/[0-9a-f-]{36}$/).optional();
+const staffDetails = z.object({
+  birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  email: z.email().max(200).optional(),
+  phone: detailText(30),
+  address: z.object({
+    name: z.string().trim().min(1).max(160),
+    address: z.string().trim().max(240).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lon: z.number().min(-180).max(180).optional(),
+  }).optional(),
+  emergencyName: detailText(120),
+  emergencyRelationship: detailText(60),
+  emergencyPhone: detailText(30),
+  validId: idPhoto,
+  healthId: idPhoto,
+}).strict();
 const amount = z.number().int().min(0).max(2147483647);
 const sku = z.string().trim().min(1).max(64).optional();
 const notes = z.string().trim().max(400).optional();
@@ -293,6 +311,12 @@ export const planCommand = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("deleteBooking"), bookingId: z.uuid(), pin: ownerPin }),
   z.object({
+    action: z.literal("editBookings"),
+    bookings: z.array(booking).min(1).max(120),
+    pin: ownerPin,
+  }),
+  z.object({ action: z.literal("deleteBookings"), bookingIds: z.array(z.uuid()).min(1).max(120), pin: ownerPin }),
+  z.object({
     action: z.literal("assign"),
     bookingId: z.uuid(),
     memberId: z.uuid(),
@@ -320,6 +344,8 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("bootstrap") }),
   z.object({ action: z.literal("deleteBusiness"), businessId: z.uuid(), pin }),
   z.object({ action: z.literal("completeOnboarding") }),
+  z.object({ action: z.literal("teamLink"), on: z.boolean(), pin }),
+  z.object({ action: z.literal("transferOwnership"), memberId: z.uuid(), pin }),
   z.object({
     action: z.literal("adjustTill"), deviceId: key, shiftId: z.uuid(), requestId: z.uuid(),
     change: z.discriminatedUnion("kind", [
@@ -395,6 +421,7 @@ const command = z.discriminatedUnion("action", [
     memberId: z.uuid().optional(),
     name: name.optional(),
     photo: z.string().max(512).regex(/^\/api\/images\/[0-9a-f-]{36}$/).nullable().optional(),
+    details: staffDetails.optional(),
     pin: pin.optional(),
   }),
   z.object({
@@ -437,7 +464,12 @@ const command = z.discriminatedUnion("action", [
     countedCash: amount,
     closingCount: cashCount.optional(),
     closingPhotos: z.array(z.string().regex(/^\/api\/proofs\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/)).max(MAX_BOOTH_PHOTOS).optional(),
-    closingNeeds: z.array(z.object({ stockId: key, amount: z.number().positive().max(1_000_000).optional() })).max(MAX_CLOSING_NEEDS).optional(),
+    closingNeeds: z.array(z.object({
+      stockId: key,
+      amount: z.number().positive().max(1_000_000).optional(),
+      name: z.string().trim().min(1).max(60).optional(),
+      unit: z.string().trim().min(1).max(16).optional(),
+    })).max(MAX_CLOSING_NEEDS).optional(),
     closingStock: counts.optional(),
     pin,
   }),

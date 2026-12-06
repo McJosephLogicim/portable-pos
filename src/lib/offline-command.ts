@@ -53,7 +53,7 @@ export function commandLabel(request: OfflineRequest) {
 // Generate the same immutable URL when another offline edit reuses a saved photo.
 export async function prepareCommandPhotos(value: unknown, scope: string) {
   const json = JSON.stringify(value);
-  const proof = privateCommandPhotos((value as { action?: unknown } | null)?.action);
+  const proof = privateCommandPhotos((value as { action?: unknown } | null)?.action, value as { details?: unknown } | null);
   const photos: Record<string, string> = {};
   const urls = new Map<string, string>();
   for (const match of json.matchAll(/"(data:image\/(?:webp|png|jpeg);base64,[A-Za-z0-9+/=]+)"/g)) {
@@ -72,7 +72,22 @@ export function exitsRegister(action: unknown) {
 }
 
 /** Check bulk replacements against the version the operator actually edited. */
-export function commandBase(action: string, business: Business, menu: Product[], organizers: Organizer[], booking?: Booking) {
+/** The shifts a schedule command changes, so an offline replay can check them first. */
+export function commandBookingIds(command: { action?: unknown; booking?: unknown; bookingId?: unknown; bookings?: unknown; bookingIds?: unknown }): string[] {
+  switch (command.action) {
+    case "booking": return [(command.booking as { id: string }).id];
+    case "deleteBooking": return [command.bookingId as string];
+    case "editBookings": return (command.bookings as { id: string }[]).map((b) => b.id);
+    case "deleteBookings": return command.bookingIds as string[];
+    default: return [];
+  }
+}
+
+export function commandBase(action: string, business: Business, menu: Product[], organizers: Organizer[], bookings: (Booking | undefined)[] = []) {
+  const plain = (booking: Booking) => {
+    const { id, startsAt, endsAt, place, organizer, event, seats, staff, rent, quota, incentive } = booking;
+    return { id, startsAt, endsAt, place, organizer, event, seats, staff, rent: rent ?? 0, quota, incentive };
+  };
   switch (action) {
     case "menu": return menu;
     case "settings": return [business.name, business.currency, business.timeZone, business.settings];
@@ -86,9 +101,11 @@ export function commandBase(action: string, business: Business, menu: Product[],
     }
     case "booking":
     case "deleteBooking": {
-      if (!booking) return null;
-      const { id, startsAt, endsAt, place, organizer, event, seats, staff, rent, quota, incentive } = booking;
-      return { id, startsAt, endsAt, place, organizer, event, seats, staff, rent: rent ?? 0, quota, incentive };
+      const booking = bookings[0];
+      return booking ? plain(booking) : null;
     }
+    case "editBookings":
+    case "deleteBookings":
+      return bookings.map((booking) => (booking ? plain(booking) : null));
   }
 }

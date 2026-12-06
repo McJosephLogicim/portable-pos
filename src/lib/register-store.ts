@@ -1,4 +1,4 @@
-import { commandBase, commandLabel, digest, exitsRegister, offlineActions, prepareCommandPhotos, type CommandEvent, type LocalAction, type OfflineRequest } from "./offline-command";
+import { commandBase, commandBookingIds, commandLabel, digest, exitsRegister, offlineActions, prepareCommandPhotos, type CommandEvent, type LocalAction, type OfflineRequest } from "./offline-command";
 import { sourceMatches } from "./expense-source";
 import { isOnShift, ownerPlanActions } from "./team";
 import { checkStock, lastClosedShift, makeSale, type SplitInput, openingStockModel, priceLines, stockLeft, totalLines } from "./domain";
@@ -304,9 +304,8 @@ export async function queueCommand(key: string, action: LocalAction) {
     ? { ...body, stock: { ...openingStockModel(initial.menu, business.settings.stockItems, previous).carried, ...input.stock } }
     : body;
   const { value: command, photos } = await prepareCommandPhotos(commandBody, scope);
-  const bookingId = action.action === "booking" ? action.booking.id : action.action === "deleteBooking" ? action.bookingId : undefined;
   const base = commandBase(action.action, business, initial.menu, initial.organizers ?? [],
-    bookingId ? initial.bookings?.find((b) => b.id === bookingId) : undefined);
+    commandBookingIds(action).map((id) => initial.bookings?.find((b) => b.id === id)));
   const request: OfflineRequest = {
     id: crypto.randomUUID(), at: new Date().toISOString(), businessId: business.id, memberId: me.memberId,
     deviceId: initial.deviceId, till: initial.shift?.id ?? null, command,

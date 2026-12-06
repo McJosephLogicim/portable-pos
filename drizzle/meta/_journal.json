@@ -155,6 +155,27 @@
       "when": 1796376784278,
       "tag": "0021_stock_origin",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796468674000,
+      "tag": "0022_staff_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796477337966,
+      "tag": "0023_team_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796485651450,
+      "tag": "0024_shared_profile",
+      "breakpoints": true
     }
   ]
 }

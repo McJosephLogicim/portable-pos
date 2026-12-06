@@ -416,7 +416,7 @@ html:not([data-input="keyboard"]) [role="button"]:focus-visible,
   width: 40px;
   height: 40px;
   flex: none;
-  border-radius: 12px;
+  border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
   display: grid;
@@ -912,7 +912,7 @@ button.list-row:not(.sell-option):active {
   height: 44px;
   padding: 2px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 50%;
   background: transparent;
 }
 .account-button[aria-current="page"] {
@@ -1810,7 +1810,7 @@ button.list-row:not(.sell-option):active {
   outline: none;
 }
 :root {
-  --item-squircle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M50 0C91 0 100 9 100 50S91 100 50 100 0 91 0 50 9 0 50 0Z'/%3E%3C/svg%3E");
+  --item-circle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Ccircle cx='50' cy='50' r='50'/%3E%3C/svg%3E");
 }
 .item-preview,
 .photo-slot.has,
@@ -1818,15 +1818,13 @@ button.list-row:not(.sell-option):active {
 .check-photo,
 .proof-thumb,
 .receipt-logo,
-.mark,
-.avatar:not(.seat) {
-  mask: var(--item-squircle) center / 100% 100% no-repeat;
+.mark {
+  mask: var(--item-circle) center / 100% 100% no-repeat;
 }
-.account-bar[data-sell="true"] .mark,
-.sell-page :is(.photo-slot.has, .photo-full, .proof-thumb, .receipt-logo, .mark, .avatar) {
+.sell-page :is(.photo-slot.has, .photo-full, .proof-thumb) {
   mask: none;
 }
-.avatar:not(.seat), .proof-thumb, .check-photo {
+.proof-thumb, .check-photo {
   border-radius: 0;
 }
 .item-preview {
@@ -1870,11 +1868,21 @@ button.list-row:not(.sell-option):active {
 .item-preview-layer + .item-preview-layer {
   margin-left: calc(-1 * var(--preview-overlap));
 }
-/* Cut a transparent gap along the left edge of the next squircle. */
-.item-preview-layer:not(:last-child) > :is(.item-preview, .avatar) {
-  mask-image: var(--item-squircle), var(--item-squircle);
+/* Each layer is a flex box so photos and initials share one centre line. */
+.item-preview-layer {
+  display: flex;
+}
+/* Cut a transparent gap along the left edge of the next circle. */
+.item-preview-layer:not(:last-child) > .item-preview {
+  mask-image: var(--item-circle), var(--item-circle);
   mask-position: center, calc(var(--preview-size) - var(--preview-overlap) - 2px) center;
   mask-composite: subtract;
+}
+/* Same gap for faces, cut as a circle. */
+.item-preview-layer:not(:last-child) > .avatar {
+  --cut: calc(var(--preview-size) / 2 + 2px);
+  mask: radial-gradient(circle at calc(var(--preview-size) * 1.5 - var(--preview-overlap)) 50%, transparent calc(var(--cut) - 0.5px), #000 var(--cut));
+  box-shadow: none;
 }
 .item-preview-more {
   background: var(--line);
@@ -2037,6 +2045,10 @@ button.list-row:not(.sell-option):active {
 .cal-day.mine .cal-num {
   font-weight: 650;
 }
+/* In Select mode, days that hold picked shifts get a soft fill. */
+.cal-day.picked .cal-num {
+  background: var(--surface-muted);
+}
 .cal-day[aria-selected="true"] .cal-num {
   background: var(--ink);
   color: #fff;
@@ -2081,6 +2093,12 @@ button.booking-body:active {
 .card.booking.past {
   background: rgb(255 255 255 / 0.6);
 }
+.card.booking.picked {
+  box-shadow: var(--shadow-card), inset 0 0 0 1.5px var(--accent-ring);
+}
+.booking-body > .tick {
+  align-self: center;
+}
 .booking-meta {
   flex-wrap: wrap;
 }
@@ -2121,6 +2139,7 @@ button.booking-body:active {
   .booking-time > .label::before { content: "– "; }
   .booking-body > .grow { grid-area: details; }
   .booking-body > .pill { grid-area: status; justify-self: end; }
+  .booking-body > .tick { grid-area: status; justify-self: end; }
 }
 
 /* places */
@@ -2617,7 +2636,7 @@ button.list-row:not(.sell-option):active:not(:disabled):not([aria-disabled="true
   flex: none;
 }
 .payment-icon-preset {
-  mask: var(--item-squircle) center / 100% 100% no-repeat;
+  mask: var(--item-circle) center / 100% 100% no-repeat;
 }
 .well:has(> .payment-icon-preset) {
   background: transparent;
@@ -2647,7 +2666,12 @@ button.list-row:not(.sell-option):active:not(:disabled):not([aria-disabled="true
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+.photo-pick.face .photo-slot {
+  border-radius: 50%;
+  mask: none;
+}
 .photo-full.face {
+  border-radius: 50%;
   aspect-ratio: 1;
   max-width: 360px;
   margin: 0 auto;
@@ -2933,7 +2957,7 @@ button.list-row:not(.sell-option):active:not(:disabled):not([aria-disabled="true
 .receipt-logo {
   width: 52px;
   height: 52px;
-  border-radius: 14px;
+  border-radius: 50%;
   object-fit: cover;
   margin-bottom: 4px;
 }
@@ -3994,12 +4018,26 @@ html {
   min-height: 36px;
   padding-left: 6px;
 }
+.select-bar-top > .strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .select-bar-top .btn {
+  flex: none;
   margin-right: -4px;
   color: var(--ink);
 }
+.select-bar > * {
+  min-width: 0;
+}
 .select-bar .grid-2 {
   gap: 8px;
+}
+.select-bar .grid-2 > .btn {
+  min-width: 0;
+  padding: 0 14px;
 }
 .btn.secondary.danger-text {
   color: var(--danger);
@@ -4058,4 +4096,18 @@ html {
 }
 .add-menu-popup [role="menuitem"].danger-text {
   color: var(--danger);
+}
+
+/* ---------- staff details ---------- */
+.step-title {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+/* A person's photo or name opens their profile. */
+.avatar[data-link],
+[data-link] {
+  cursor: pointer;
 }

@@ -2,7 +2,7 @@
 
 import { useState, type ComponentProps } from "react";
 import { CalendarDays, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, FileText, Wallet } from "lucide-react";
-import type { Booking, ClosingNeed, ExpenseInput, RegisterState, Shift } from "@/lib/types";
+import type { Booking, ClosingNeed, ClosingNeedInput, ExpenseInput, RegisterState, Shift } from "@/lib/types";
 import { lastClosedShift, openingStockModel, rentExpenseProblem, shiftTotals, stockLeft, stockReplay } from "@/lib/domain";
 import type { Closing, Opening } from "@/lib/demo";
 import { shiftStock, unitText } from "@/lib/stock";
@@ -37,6 +37,7 @@ import {
   centerOf,
   EmptyRow,
   EmptyState,
+  Explain,
   progressStyle,
   useCelebrate,
   useCountUp,
@@ -423,7 +424,7 @@ export function CloseSheet({
   const [counting, setCounting] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [closingPhotos, setClosingPhotos] = useState<string[]>([]);
-  const [needed, setNeeded] = useState<string[]>([]);
+  const [needed, setNeeded] = useState<ClosingNeedInput[]>([]);
   const [photosBusy, setPhotosBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -434,8 +435,8 @@ export function CloseSheet({
   const counted = cash.amount;
   const closingStock = countedOnly(tracked.filter((i) => counting || limits.has(i.id)), counts);
   const uncounted = tracked.filter((i) => limits.has(i.id) && countOf(counts[i.id]) === undefined).length;
-  const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? []);
-  const closingNeeds = needed.map((stockId) => ({ stockId }));
+  const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? [], state.bookings?.find((b) => b.id === shift.bookingId));
+  const closingNeeds = needed;
   let needsProblem = "";
   let neededItems: ClosingNeed[] = [];
   try {
@@ -638,25 +639,31 @@ export function ShiftScreen({
       )}
       {shift && totals ? (
         <>
-          <h1 className="headline">
-            <Money value={total} currency={currency} />{" "}
-            <span className="g">
-              sold since {time.format(new Date(shift.openedAt))}.
-            </span>
-          </h1>
           <div className={`hero ${styles.tillDrawer}`}>
             <div className={`stack gap-10 ${styles.tillDrawerTotal}`}>
-              <span className="hero-label">Expected in the drawer</span>
-              <Money value={totals.expectedCash} sign={totals.expectedCash < 0} currency={currency} className="big-num" />
-              <span className="hero-label">
-                {formatMoney(shift.openingCash, currency)} float + {formatMoney(totals.cash, currency)} cash sales
-                {totals.cashExpenses ? ` − ${formatMoney(totals.cashExpenses, currency)} expenses` : ""}
-              </span>
-              <button type="button" className={styles.editFloat} aria-haspopup="dialog" {...blocked(countBlocked)}
-                onClick={() => setEditingCount({ kind: "float", shiftId: shift.id })}>Edit cash float</button>
+              <h1 className="hero-label">Total sales</h1>
+              <Money value={total} currency={currency} className="big-num" />
+              <span className="hero-label">Since {time.format(new Date(shift.openedAt))}</span>
             </div>
             <Popo key={shift.id} motion="curiousPeek" size={212} className={styles.drawerMascot} />
           </div>
+          <section className={`card card-pad ${styles.cashOnHand}`} aria-label="Cash on hand">
+            <span className="label title-help">
+              Cash on hand
+              <Explain title="Cash on hand">
+                The cash that should be in the drawer right now: the float you started with, plus cash
+                sales, minus expenses paid from the till. GCash and other payments count toward Total
+                sales but not here.
+              </Explain>
+            </span>
+            <button type="button" className={styles.editFloat} aria-haspopup="dialog" {...blocked(countBlocked)}
+              onClick={() => setEditingCount({ kind: "float", shiftId: shift.id })}>Edit cash float</button>
+            <Money value={totals.expectedCash} sign={totals.expectedCash < 0} currency={currency} className="tile-num" />
+            <span className="micro">
+              {formatMoney(shift.openingCash, currency)} float + {formatMoney(totals.cash, currency)} cash sales
+              {totals.cashExpenses ? ` − ${formatMoney(totals.cashExpenses, currency)} expenses` : ""}
+            </span>
+          </section>
           {!state.closingShiftId && (
             <button className="btn block" onClick={onSell}>{sellLabel}</button>
           )}
@@ -724,6 +731,7 @@ export function ShiftScreen({
             <TillCountEditor
               key={shift.id + editingCount.kind} kind={editingCount.kind} stockId={editingCount.stockId} shift={shift} state={state} currency={currency}
               onClose={() => setEditingCount(null)}
+              onSales={(productIds) => onSales({ filter: { shift: [shiftKey(shift)], item: productIds } })}
               onSave={async (change, requestId) => {
                 await schedule.onAction({ action: "adjustTill", shiftId: shift.id, change, requestId });
                 schedule.onSaved(change.kind === "float" ? "Cash float updated" : "Stock updated");

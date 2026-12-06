@@ -13,6 +13,7 @@ import { applyPlan, checkOpenShiftRoster, isOnShift, linkBookingProblem, PlanErr
 import { RequestFailure } from "./client";
 import { currencyDigits, defaultSettings, mergeShiftSettings } from "./settings";
 import type {
+  StaffDetails,
   Bootstrap,
   ClosingNeedInput,
   Expense,
@@ -157,11 +158,15 @@ export type OwnerAction =
   | { action: "fixExpense"; shiftId: string; expenseId: string; changes?: ExpenseInput; pin: string }
   | { action: "adjustTill"; shiftId: string; requestId: string; change: TillCount }
   | { action: "completeOnboarding" }
+  /** Turn the team's open invite link on with a new code (replacing any old one), or off. */
+  | { action: "teamLink"; on: boolean; pin?: string }
   | { action: "deleteBusiness"; businessId: string; pin: string }
+  /** The owner hands the business to a co-owner and stays on as a co-owner. */
+  | { action: "transferOwnership"; memberId: string; pin?: string }
   | ({ action: "open"; expenses?: OpeningExpense[] } & Opening)
   | { action: "link"; newShift: WalkIn }
   | { action: "linkBooking"; shiftId: string; bookingId: string }
-  | { action: "profile"; memberId?: string; name?: string; photo?: string | null; pin?: string }
+  | { action: "profile"; memberId?: string; name?: string; photo?: string | null; details?: StaffDetails; pin?: string }
   | { action: "menu"; menu: Product[]; pin: string; stock?: Record<string, number> }
   | ((MenuItemChange | MenuCategoryChange) & { pin: string })
   | (PlanCommand & { pin?: string })
@@ -263,8 +268,10 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
     case "profile": {
       const me = state.me!;
       const id = input.memberId ?? me.memberId;
+      if (id !== me.memberId) throw Error("Only you can change your own profile.");
       const faces = { ...(state.faces ?? {}) };
-      const change: { photo?: string; name?: string } = {};
+      const change: { photo?: string; name?: string; details?: StaffDetails } = {};
+      if (input.details) change.details = input.details;
       if (input.photo !== undefined) {
         if (input.photo) faces[id] = input.photo;
         else delete faces[id];
@@ -437,9 +444,9 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       if (!state.shift || state.shift.closedAt || (input.shiftId && state.shift.id !== input.shiftId))
         throw Error("This shift has already closed.");
       const shift = state.shift;
-      if (!state.bookings?.some((booking) => booking.id === shift.bookingId))
-        throw new RequestFailure(409, "Link this till to a shift before closing.");
-      const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? []);
+      const booking = state.bookings?.find((entry) => entry.id === shift.bookingId);
+      if (!booking) throw new RequestFailure(409, "Link this till to a shift before closing.");
+      const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? [], booking);
       if (rentProblem) throw Error(rentProblem);
       const closingStock = checkClosing(shift, input.closingStock);
       const closingCount = checkCount(input.closingCount, input.countedCash);
@@ -518,6 +525,10 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
     }
     case "leaveTeam":
       throw Error("Sign in to leave a team.");
+    case "teamLink":
+      throw Error("Sign in to share a team link.");
+    case "transferOwnership":
+      throw Error("Sign in to transfer ownership.");
     case "completeOnboarding":
       if (operation && state.me?.owner) return { ...state, onboardingComplete: true };
       // Demo accounts have no onboarding record.

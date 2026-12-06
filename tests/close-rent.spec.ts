@@ -71,3 +71,39 @@ test("closing stays blocked until Rent is logged, and reacts to edits and remova
   await pin.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(close).toBeHidden();
 });
+
+test("closing doesn't ask for Rent when the shift has no rent set", async ({ page }) => {
+  await page.goto(process.env.POS_TEST_APP_URL ?? "http://localhost:3000");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await expect(page.getByRole("button", { name: "Account and settings" })).toBeVisible();
+  await page.evaluate(async () => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open("portable-pos-register", 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction("registers", "readwrite");
+      const store = tx.objectStore("registers");
+      const get = store.get("demo-register-v2");
+      get.onsuccess = () => {
+        const state = get.result as RegisterState;
+        state.shift!.menu = [];
+        state.shift!.stock = {};
+        state.shift!.settings.stockItems = [];
+        state.shifts = [state.shift!];
+        state.expenses = [];
+        state.bookings = state.bookings!.map((b) => b.id === state.shift!.bookingId ? { ...b, rent: 0 } : b);
+        store.put(state, "demo-register-v2");
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }));
+  await page.reload();
+  await page.getByRole("button", { name: "Till", exact: true }).click();
+  await page.getByRole("button", { name: "Count drawer and close" }).click();
+  const close = page.getByRole("dialog", { name: "Close shift", exact: true });
+  await close.getByRole("button", { name: "Type the total" }).click();
+  await close.getByRole("textbox", { name: "Cash on hand", exact: true }).fill("2400");
+  await expect(close.getByText(/Log Rent/)).toHaveCount(0);
+  await expect(close.getByRole("button", { name: "Close shift and see report", exact: true })).not.toHaveAttribute("aria-disabled", "true");
+});

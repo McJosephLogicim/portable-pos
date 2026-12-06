@@ -293,6 +293,8 @@ test("Team keeps the pending-invites empty state in its own tab", async ({ page 
 
   await pending.click();
   await empty.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Invite to the team", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Invite one person/ }).click();
   await expect(page.getByRole("dialog", { name: "Invite someone", exact: true })).toBeVisible();
 });
 

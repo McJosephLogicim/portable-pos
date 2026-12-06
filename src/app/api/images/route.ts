@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     const data = Buffer.from(await request.arrayBuffer());
     const type = (request.headers.get("content-type") ?? "").split(";")[0].trim();
     const face = params.get("face") === "1";
-    return Response.json({ url: await saveImage(actor, type, data, proof, face, params.get("id") ?? undefined) }, { headers });
+    return Response.json({ url: await saveImage(actor, type, data, proof, face, params.get("id") ?? undefined, params.get("document") === "1") }, { headers });
   } catch (error) {
     if (error instanceof RegisterError)
       return Response.json({ error: error.message }, { status: error.status, headers });

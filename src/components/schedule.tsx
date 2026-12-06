@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import type { OwnerAction } from "@/lib/demo";
 import { RequestFailure } from "@/lib/client";
-import { amountText, parseMoney, shiftTotals, totalsForRecords } from "@/lib/domain";
+import { amountText, parseMoney, rentDue, shiftTotals, totalsForRecords } from "@/lib/domain";
 import { blocked, reject, type Reason } from "@/lib/reject";
 import { scheduleText, scheduledShiftText } from "@/lib/report";
 import { shiftKey } from "@/lib/sales-filter";
@@ -79,11 +79,13 @@ import { ShiftExpensesSheet, expenseTeammates } from "./expenses";
 import { LiquidSegments } from "./liquid-segments";
 import type { SalesFocus } from "./sales";
 import { LocationPicker, MapPreview, mapsLink } from "./places";
+import { andText, plural, RecordSelectBar, RecordSelectToggle, useRecordSelect } from "./records";
+import { ShiftBulkEditSheet } from "./shift-bulk-edit";
 import { DrawerDifference, ShiftList, useBookingExpenses, useBookingSales, useShiftFormats } from "./shift-list";
 import { shiftCurrency } from "./receipt";
 import { ReportSheet } from "./report";
 import { CopyButton } from "./share";
-import { Avatar, RolePicker } from "./team";
+import { Avatar, PersonName, RolePicker } from "./team";
 import { buzz, centerOf, ConfirmSheet, EmptyRow, EmptyState, errorText, Explain, formatMoney, Money, MoneyField, progressStyle, Sheet, useCelebrate, usePin } from "./ui";
 import styles from "./operations.module.css";
 
@@ -124,7 +126,7 @@ function MonthCalendar({
   month: string; // YYYY-MM-01
   selected: string;
   today: string;
-  marks: Map<string, { count: number; open: boolean; mine: boolean }>;
+  marks: Map<string, { count: number; open: boolean; mine: boolean; picked?: number }>;
   onMonth: (month: string) => void;
   onSelect: (day: string) => void;
 }) {
@@ -178,13 +180,14 @@ function MonthCalendar({
                 "cal-day " + styles.calendarDay +
                 (outside ? " outside" : "") +
                 (day === today ? " today" : "") +
-                (mark?.mine ? " mine" : "")
+                (mark?.mine ? " mine" : "") +
+                (mark?.picked ? " picked" : "")
               }
               aria-pressed={day === selected}
               aria-current={day === today ? "date" : undefined}
               aria-label={
                 plainDay(day, { weekday: "long", month: "long", day: "numeric" }) +
-                (mark ? `, ${mark.count} ${mark.count === 1 ? "shift" : "shifts"}${mark.open ? ", open seats" : ""}` : "")
+                (mark ? `, ${mark.count} ${mark.count === 1 ? "shift" : "shifts"}${mark.open ? ", open seats" : ""}${mark.picked ? `, ${mark.picked} selected` : ""}` : "")
               }
               onClick={() => onSelect(day)}
               onKeyDown={(event) => {
@@ -216,7 +219,7 @@ function MonthCalendar({
 
 /* ---------- people ---------- */
 
-function PersonPicker({
+export function PersonPicker({
   team,
   myMemberId,
   currency,
@@ -271,7 +274,7 @@ function PersonPicker({
                 setRole(rolesOf(roleHint ?? "cashier"));
               }}
             >
-              <Avatar id={m.id} name={m.name} dim={!m.joined} />
+              <Avatar id={m.id} name={m.name} dim={!m.joined} link={false} />
               <span className="grow stack">
                 <span className="ellipsis">{m.id === myMemberId ? m.name + " (you)" : m.name}</span>
                 <span className="label">
@@ -401,7 +404,7 @@ function ShiftMoney({ booking: b, profit: p, started, currency, onSales, onSalar
       {b.quota > 0 && <p>{b.incentive
         ? <>When sales reach the {fmt(b.quota)} quota, everyone on the shift earns <strong>{fmt(b.incentive)}</strong> on top of their pay.</>
         : <>The quota is the sales this shift aims for. No incentive is set, so reaching it doesn't change anyone's pay.</>}</p>}
-      {p && <p>Log Rent in Expenses before closing the till.</p>}
+      {rentDue(b) && <p>Rent is set for this shift, so log Rent in Expenses before closing the till.</p>}
     </Explain>
   );
   const amount = <Money value={!p ? b.quota : breakEven ? p.costs : p.sales} currency={currency} className="tile-num grow" />;
@@ -701,7 +704,7 @@ function BookingSheet({
                   <Avatar id={s.memberId} name={s.name} />
                   <span className="grow stack">
                     <span className="ellipsis">
-                      {s.memberId === me.memberId ? s.name + " (you)" : s.name}
+                      <PersonName id={s.memberId} name={s.name}>{s.memberId === me.memberId ? s.name + " (you)" : s.name}</PersonName>
                     </span>
                     <span className="label">
                       {shiftRoleNames[s.role]}
@@ -795,7 +798,7 @@ function BookingSheet({
               <div className="list-row" key={s.memberId}>
                 <Avatar id={s.memberId} name={s.name} />
                 <span className="grow stack">
-                  <span className="ellipsis">{s.memberId === me.memberId ? s.name + " (you)" : s.name}</span>
+                  <span className="ellipsis"><PersonName id={s.memberId} name={s.name}>{s.memberId === me.memberId ? s.name + " (you)" : s.name}</PersonName></span>
                   <span className="label">{shiftRoleNames[s.role]}</span>
                 </span>
                 <Money value={(s.salary ?? 0) + (p.hit ? b.incentive : 0)} currency={currency} className="end" />
@@ -1016,6 +1019,7 @@ interface Draft {
   event: string;
   seats: number;
   staff: { memberId: string; name: string; role: ShiftRole; salary: string }[];
+  rent: string;
   quota: string;
   incentive: string;
 }
@@ -1026,7 +1030,7 @@ const same = (a: string, b: string) => a.trim().toLocaleLowerCase() === b.trim()
  * Turns the typed organizer and event into tags. Names already on the list are reused;
  * new ones are added to it.
  */
-function resolveOrganizer(list: Organizer[], d: Pick<Draft, "organizer" | "event">, booking?: Booking) {
+export function resolveOrganizer(list: Organizer[], d: Pick<Draft, "organizer" | "event">, booking?: Booking) {
   let organizers = list;
   const ids = () => organizers.flatMap((o) => [o.id, ...o.events.map((e) => e.id)]);
   const name = d.organizer.trim().slice(0, 80);
@@ -1091,6 +1095,7 @@ export function BookingEditor({
       event: booking?.event?.name ?? "",
       seats: booking?.seats ?? base?.seats ?? 2,
       staff: (booking?.staff ?? []).map((s) => ({ ...s, salary: money(s.salary) })),
+      rent: money(booking?.rent),
       quota: money(booking?.quota),
       incentive: money(booking?.incentive),
     };
@@ -1124,6 +1129,7 @@ export function BookingEditor({
     try {
       const staff = d.staff.map((s) => ({ memberId: s.memberId, name: s.name, role: s.role, salary: parse(s.salary) }));
       if (staff.length > d.seats) throw Error("More people than seats. Add a seat or take someone off.");
+      const rent = parse(d.rent);
       const quota = parse(d.quota);
       const incentive = parse(d.incentive);
       if (bulk && !days.length) throw Error("No days match. Check the dates and weekdays.");
@@ -1137,7 +1143,7 @@ export function BookingEditor({
         event: tags.event,
         seats: d.seats,
         staff,
-        rent: booking?.rent ?? 0,
+        rent,
         quota,
         incentive,
       });
@@ -1336,7 +1342,7 @@ export function BookingEditor({
             </div>
             {d.staff.map((s) => (
               <button type="button" className="list-row" key={s.memberId} onClick={() => setStaffing(s.memberId)}>
-                <Avatar id={s.memberId} name={s.name} />
+                <Avatar id={s.memberId} name={s.name} link={false} />
                 <span className="grow stack">
                   <span className="ellipsis">{s.name}</span>
                   <span className="label ellipsis">
@@ -1358,6 +1364,21 @@ export function BookingEditor({
         <div className="stack gap-10">
           <p className="group-title">Money</p>
           <div className="card card-pad stack gap-14">
+            <MoneyField
+              label={bulk ? "Rent for each shift" : "Rent or booth fee"}
+              value={d.rent}
+              onChange={(v) => set({ rent: v })}
+              currency={currency}
+              help={{
+                title: "Rent",
+                body: (
+                  <>
+                    <p>Leave it at 0 if this spot has no rent.</p>
+                    <p>When it's set, the till asks for a Rent expense before it can close. Profit counts that logged expense, so rent isn't subtracted twice.</p>
+                  </>
+                ),
+              }}
+            />
             <div className="grid-2">
               <MoneyField
                 label="Sales quota"
@@ -1836,6 +1857,7 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
   const [sharing, setSharing] = useState(false);
   const [openId, setOpenId] = useState<string | null>(sharedSchedule?.bookingId ?? null);
   const [editing, setEditing] = useState<"new" | "bulk" | null>(null);
+  const withPin = usePin();
   const bookings = useMemo(
     () => [...(state.bookings ?? [])].sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
     [state.bookings],
@@ -1843,19 +1865,27 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
   const salesOf = useBookingSales(state, demo);
   const expensesOf = useBookingExpenses(state);
   const closedBookings = useMemo(() => new Set(state.shifts.filter((shift) => shift.closedAt).map((shift) => shift.bookingId)), [state.shifts]);
+  const select = useRecordSelect(me?.owner ? bookings.map((b) => b.id) : []);
+  const [bulkEdit, setBulkEdit] = useState(false);
+  // Shifts whose till opened (still open, or closed) keep their time, place and people.
+  const runningTills = useMemo(() => new Set(
+    [...state.shifts, ...(state.shift ? [state.shift] : [])].filter((s) => !s.closedAt && s.bookingId).map((s) => s.bookingId!),
+  ), [state.shifts, state.shift]);
+  const tillBookings = useMemo(() => new Set([...runningTills, ...[...closedBookings].filter(Boolean) as string[]]), [runningTills, closedBookings]);
 
   const marks = useMemo(() => {
-    const map = new Map<string, { count: number; open: boolean; mine: boolean }>();
+    const map = new Map<string, { count: number; open: boolean; mine: boolean; picked?: number }>();
     for (const b of bookings) {
       const day = dayOf(b.startsAt, zone);
       const m = map.get(day) ?? { count: 0, open: false, mine: false };
       m.count++;
       if (!b.tillClosed && !closedBookings.has(b.id) && seatsOpen(b) > 0 && Date.parse(b.endsAt) > Date.now()) m.open = true;
       if (b.staff.some((s) => s.memberId === me?.memberId)) m.mine = true;
+      if (select.picked.includes(b.id)) m.picked = (m.picked ?? 0) + 1;
       map.set(day, m);
     }
     return map;
-  }, [bookings, closedBookings, zone, me?.memberId]);
+  }, [bookings, closedBookings, zone, me?.memberId, select.picked]);
 
   const upcoming = bookings.filter((b) => Date.parse(b.endsAt) > Date.now());
   const openSeats = upcoming.filter((b) => !b.tillClosed && !closedBookings.has(b.id) && seatsOpen(b) > 0 && !b.staff.some((s) => s.memberId === me?.memberId));
@@ -1878,7 +1908,10 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
           <h1 className="headline">Shifts</h1>
           <Explain title="Shifts" label="How shifts work">
             {me?.owner ? (
-              <p>Use Add to schedule a shift or a series. The trophy opens the leaderboard.</p>
+              <>
+                <p>Use Add to schedule a shift or a series. The trophy opens the leaderboard.</p>
+                <p>To change or delete several shifts at once, tap Select above the list, or hold a shift.</p>
+              </>
             ) : (
               <p>Your shifts and who works with you. The trophy opens the leaderboard.</p>
             )}
@@ -1914,7 +1947,7 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
         </button>
       </div>
 
-      {me?.owner && monthDone.length > 0 ? (
+      {select.on ? null : me?.owner && monthDone.length > 0 ? (
         <div className="hero stack gap-8">
           <span className="hero-label">
             {plainDay(month, { month: "long" })} so far · {monthDone.length} {monthDone.length === 1 ? "shift" : "shifts"}
@@ -1953,10 +1986,16 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
         onChange={setFilter}
         options={[
           { value: "day", label: selected === today ? "Today" : plainDay(selected, { weekday: "short", day: "numeric" }) },
-          { value: "open", label: openSeats.length ? `Open seats · ${openSeats.length}` : "Open seats" },
+          { value: "open", label: openSeats.length ? `Open · ${openSeats.length}` : "Open" },
           { value: "mine", label: mineNext.length ? `Mine · ${mineNext.length}` : "Mine" },
         ]}
       />
+      {me?.owner && (list.length > 0 || select.on) && (
+        <div className={styles.listHead}>
+          <span className="label" aria-hidden="true">{plural(list.length, "shift")}</span>
+          <RecordSelectToggle select={select} />
+        </div>
+      )}
       <ShiftList
         entries={list}
         state={state}
@@ -1968,7 +2007,67 @@ export function ScheduleScreen(props: ScheduleProps & { onLeaderboard: () => voi
         showDates={filter !== "day"}
         salesOf={salesOf}
         onOpen={setOpenId}
+        select={me?.owner ? select : undefined}
       />
+      {select.on && (() => {
+        const picked = bookings.filter((b) => select.picked.includes(b.id));
+        const running = picked.filter((b) => runningTills.has(b.id));
+        // When every pick is one event, offer the rest of that event's upcoming shifts.
+        const event = picked[0]?.event;
+        const sameEvent = event && picked.every((b) => b.event?.id === event.id) &&
+          bookings.filter((b) => b.event?.id === event.id && !select.picked.includes(b.id) && Date.parse(b.endsAt) > Date.now());
+        return (
+          <RecordSelectBar
+            select={select}
+            shown={list.map((b) => b.id)}
+            noun="shift"
+            removeText="Delete"
+            removeBlocked={running.length > 0 && `Close the till on ${andText(running.map(bookingTitle), 2)} first, or unselect it.`}
+            suggest={sameEvent && sameEvent.length > 0 && (
+              <button
+                type="button"
+                className={"btn ghost small " + styles.selectSuggest}
+                aria-label={"Add " + plural(sameEvent.length, "more " + event.name + " shift")}
+                onClick={() => {
+                  buzz.tap();
+                  select.set([...select.picked, ...sameEvent.map((b) => b.id)]);
+                }}
+              >
+                <Plus size={15} />
+                <span className={styles.selectSuggestText}>
+                  <span>Add {sameEvent.length} more</span>
+                  <span className="ellipsis">{event.name}</span>
+                  <span>{sameEvent.length === 1 ? "shift" : "shifts"}</span>
+                </span>
+              </button>
+            )}
+            onEdit={() => setBulkEdit(true)}
+            removeDetail={(ids) => {
+              const gone = bookings.filter((b) => ids.includes(b.id));
+              const people = [...new Set(gone.flatMap((b) => b.staff.map((s) => s.name)))];
+              return `${plural(gone.length, "shift")} will come off everyone's schedule.` +
+                (people.length ? ` ${andText(people, 3)} ${people.length === 1 ? "is" : "are"} on ${gone.length === 1 ? "it" : "them"}.` : "");
+            }}
+            onRemove={async (ids) => {
+              const done = await withPin((pin) => props.onAction({ action: "deleteBookings", bookingIds: ids, pin }));
+              if (done) props.onSaved("Deleted " + plural(ids.length, "shift"));
+              return done;
+            }}
+          />
+        );
+      })()}
+      {bulkEdit && (
+        <ShiftBulkEditSheet
+          bookings={bookings.filter((b) => select.picked.includes(b.id))}
+          tills={tillBookings}
+          props={props}
+          onClose={() => setBulkEdit(false)}
+          onDone={() => {
+            setBulkEdit(false);
+            select.done();
+          }}
+        />
+      )}
 
       {sharing && (
         <ShareSchedule

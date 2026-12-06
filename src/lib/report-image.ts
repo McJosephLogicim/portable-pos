@@ -52,21 +52,14 @@ function cover(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number,
   ctx.restore();
 }
 
-function squircle(ctx: Ctx, x: number, y: number, size: number) {
-  const middle = size / 2;
-  const inset = size * 0.09;
-  const outer = size - inset;
+function circle(ctx: Ctx, x: number, y: number, size: number) {
   ctx.beginPath();
-  ctx.moveTo(x + middle, y);
-  ctx.bezierCurveTo(x + outer, y, x + size, y + inset, x + size, y + middle);
-  ctx.bezierCurveTo(x + size, y + outer, x + outer, y + size, x + middle, y + size);
-  ctx.bezierCurveTo(x + inset, y + size, x, y + outer, x, y + middle);
-  ctx.bezierCurveTo(x, y + inset, x + inset, y, x + middle, y);
+  ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
   ctx.closePath();
 }
 
 function drawAvatar(ctx: Ctx, img: Img, x: number, y: number, size: number, background: string) {
-  squircle(ctx, x, y, size);
+  circle(ctx, x, y, size);
   if (img) {
     ctx.save();
     ctx.clip();
@@ -126,7 +119,6 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   const success = v("--success", "#1e9e5a");
   const px = (name: string, fallback: number) => parseFloat(v(name, "")) || fallback;
   const rLg = Math.min(px("--radius-lg", 24), 28);
-  const rSm = Math.min(px("--radius-sm", 14), 18);
 
   const m = document.createElement("canvas").getContext("2d")!;
   const width = (text: string, f: string) => {
@@ -162,8 +154,9 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     r.business.logo ? loadImage(r.business.logo) : Promise.resolve(null),
   ]);
   const imagesFor = new WeakMap<Ctx, Map<string, Img>>();
-  // Match the item preview mask used by the app.
-  const squircle = new Path2D("M50 0C91 0 100 9 100 50S91 100 50 100 0 91 0 50 9 0 50 0Z");
+  // Match the round item preview used by the app.
+  const roundMask = new Path2D();
+  roundMask.arc(50, 50, 50, 0, Math.PI * 2);
   const people = r.people;
   const pages: { ops: ((ctx: Ctx) => void)[]; sources: Set<string> }[] = [];
   let ops: ((ctx: Ctx) => void)[] = [];
@@ -249,7 +242,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     ctx.save();
     ctx.translate(x, top);
     ctx.scale(size / 100, size / 100);
-    ctx.clip(squircle);
+    ctx.clip(roundMask);
     const photo = item.image ? imagesFor.get(ctx)?.get(item.image) : null;
     if (photo) {
       drawCover(ctx, photo, 0, 0, 100, 100);
@@ -273,13 +266,13 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     const where = [r.date, r.hours].join(" · ");
     ops.push((ctx) => {
       const size = 40;
-      if (logo) cover(ctx, logo, G, t, size, size, rSm);
+      if (logo) cover(ctx, logo, G, t, size, size, size / 2);
       else {
         const g = ctx.createLinearGradient(0, t, 0, t + size);
         g.addColorStop(0, "#3a3a3a");
         g.addColorStop(1, "#0e0e0e");
         ctx.fillStyle = accent === "#0a0a0a" ? g : accent;
-        rr(ctx, G, t, size, size, rSm);
+        rr(ctx, G, t, size, size, size / 2);
         ctx.fill();
         ctx.textBaseline = "middle";
         text(ctx, initials(r.business.name), G + size / 2, t + size / 2 + 0.5, font(16, 500), onAccent, "center");
@@ -695,9 +688,9 @@ export async function leaderboardImage(report: LeaderboardShare): Promise<Blob> 
   glow(W / 2, 0, W * 0.72, 196, "#244992");
 
   if (logo) {
-    cover(ctx, logo, G, 22, 38, 38, 10);
+    cover(ctx, logo, G, 22, 38, 38, 19);
   } else {
-    box(G, 22, 38, 38, 10, color("--accent", "#0a0a0a"));
+    box(G, 22, 38, 38, 19, color("--accent", "#0a0a0a"));
     text(initials(report.business.name), G + 19, 41, 14, 600, color("--on-accent", "#fff"), 32, "center");
   }
   text(report.business.name, G + 50, 41, 17, 600, palette.ink, CARD - 50);

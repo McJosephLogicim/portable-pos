@@ -220,6 +220,12 @@ export const FacesProvider = FacesContext.Provider;
 export function useFaces() {
   return useContext(FacesContext);
 }
+/** Opens someone's profile. A person's photo or name opens it wherever it shows. */
+const ProfileLinkContext = createContext<((memberId: string) => void) | undefined>(undefined);
+export const ProfileLinkProvider = ProfileLinkContext.Provider;
+export function useProfileLink() {
+  return useContext(ProfileLinkContext);
+}
 export function facesOf(state: {
   faces?: Record<string, string>;
   me?: { memberId: string; name: string; photo?: string } | null;
@@ -274,7 +280,7 @@ export function PhotoPicker({
   const [viewing, setViewing] = useState(false);
   const title = label[0].toUpperCase() + label.slice(1);
   return (
-    <div className={"photo-pick " + size + (icon ? " icon-picker" : "")}>
+    <div className={"photo-pick " + size + (icon ? " icon-picker" : "") + (face ? " face" : "")}>
       <button
         type="button"
         className={"photo-slot" + (value ? " has" : "")}

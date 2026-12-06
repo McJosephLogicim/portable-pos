@@ -57,7 +57,7 @@ export function presentShift(
 /** Keep the saved id for Undo, but a deleted booking is no longer a link. */
 export async function tillBooking(tx: Transaction, shift: Pick<typeof shifts.$inferSelect, "businessId" | "bookingId">) {
   if (!shift.bookingId) return;
-  const [booking] = await tx.select({ id: bookings.id, staff: bookings.staff }).from(bookings)
+  const [booking] = await tx.select({ id: bookings.id, staff: bookings.staff, rent: bookings.rent }).from(bookings)
     .where(and(eq(bookings.businessId, shift.businessId), eq(bookings.id, shift.bookingId)));
   return booking;
 }
@@ -349,6 +349,7 @@ export async function snapshot(
   const plan = {
     me,
     faces,
+    ...(me.owner && business.teamInviteCode ? { teamLink: business.teamInviteCode } : {}),
     team: me.owner
       ? (await tx.select().from(members).where(eq(members.businessId, business.id)))
           .map((member) => presentMember(member, business.ownerId))

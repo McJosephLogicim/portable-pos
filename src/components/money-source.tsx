@@ -49,7 +49,7 @@ export function MoneySourcePicker({ sources, selection, onChange, saved, disable
   const memberOptions: Suggestion[] = sources.teammates.map((person) => ({
     key: person.id, name: person.name,
     detail: person.primaryOwner ? "Owner" : person.owner ? "Co-owner" : "Member",
-    icon: <Avatar id={person.id} name={person.name} small />,
+    icon: <Avatar id={person.id} name={person.name} small link={false} />,
   }));
   const options = source === "pocket" ? memberOptions : paymentOptions;
   if (saved?.deduction && saved.source === source && !options.some((o) => o.key === saved.deduction!.id))

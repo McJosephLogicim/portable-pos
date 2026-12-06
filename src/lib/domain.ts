@@ -427,8 +427,17 @@ export function checkOpening(
   return opening;
 }
 
-/** Only a current rent expense on this till satisfies the closing requirement. */
-export function rentExpenseProblem(shiftId: string, expenses: Expense[]) {
+/** Whether a shift has rent set in its details, so its till must log Rent before closing. */
+export function rentDue(booking: Pick<Booking, "rent" | "rentDue"> | undefined) {
+  return Boolean(booking && ((booking.rent ?? 0) > 0 || booking.rentDue));
+}
+
+/**
+ * When the shift has rent set, only a current rent expense on this till satisfies the
+ * closing requirement. With no rent set, nothing is required.
+ */
+export function rentExpenseProblem(shiftId: string, expenses: Expense[], booking: Pick<Booking, "rent" | "rentDue"> | undefined) {
+  if (!rentDue(booking)) return false;
   return expenses.some((expense) => expense.shiftId === shiftId && !expense.voidedAt && expense.label.trim().toLowerCase() === "rent")
     ? false : "Log Rent in Expenses before closing this till.";
 }
