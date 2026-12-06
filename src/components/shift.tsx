@@ -21,7 +21,8 @@ import { Popo } from "./popo";
 import { ExpensesSection, expenseTeammates } from "./expenses";
 import { countedOnly, countOf, OptionalStockCount } from "./stock-count";
 import { ShiftStrip } from "./sell";
-import { ByPayment, ItemsSold, shiftReceipts } from "./insights";
+import { ByPayment, ItemsSold, SalesSheet, shiftReceipts } from "./insights";
+import { SalesFigure } from "./booking-sales";
 import { AddButton } from "./add-menu";
 import { shiftKey } from "@/lib/sales-filter";
 import { isOnShift, OPEN_EARLY, startProblem, upcomingBookings } from "@/lib/team";
@@ -569,6 +570,7 @@ export function ShiftScreen({
   const [linking, setLinking] = useState<string | null>(null);
   const [editingCount, setEditingCount] = useState<{ shiftId: string; kind: "stock" | "float"; stockId?: string } | null>(null);
   const [allStock, setAllStock] = useState(false);
+  const [showSales, setShowSales] = useState(false);
   const business = state.business!;
   const shift = state.shift && !state.shift.closedAt ? state.shift : null;
   const activeBooking = state.bookings?.find((b) => b.id === shift?.bookingId);
@@ -642,7 +644,7 @@ export function ShiftScreen({
           <div className={`hero ${styles.tillDrawer}`}>
             <div className={`stack gap-10 ${styles.tillDrawerTotal}`}>
               <h1 className="hero-label">Total sales</h1>
-              <Money value={total} currency={currency} className="big-num" />
+              <SalesFigure value={total} currency={currency} className="big-num" inline onOpen={() => setShowSales(true)} />
               <span className="hero-label">Since {time.format(new Date(shift.openedAt))}</span>
             </div>
             <Popo key={shift.id} motion="curiousPeek" size={212} className={styles.drawerMascot} />
@@ -668,15 +670,21 @@ export function ShiftScreen({
             <button className="btn block" onClick={onSell}>{sellLabel}</button>
           )}
           <div className="grid-2">
-            <div className="tile">
-              <span className="label">Sales</span>
+            <button type="button" className={`tile ${styles.tileButton}`} aria-haspopup="dialog" onClick={() => {
+              buzz.tap();
+              setShowSales(true);
+            }}>
+              <span className="between gap-6">
+                <span className="label">Sales</span>
+                <ChevronRight size={16} className="chev" aria-hidden />
+              </span>
               <span className="num" style={{ fontSize: 28 }}>
                 {totals.count}
               </span>
               <span className="micro">
                 {totals.reversed ? `${totals.reversed} reversed` : "None reversed"}
               </span>
-            </div>
+            </button>
             <div className="tile">
               <span className="label">Discounts given</span>
               <Money value={totals.discounts} currency={currency} className="tile-num" />
@@ -736,6 +744,18 @@ export function ShiftScreen({
                 await schedule.onAction({ action: "adjustTill", shiftId: shift.id, change, requestId });
                 schedule.onSaved(change.kind === "float" ? "Cash float updated" : "Stock updated");
               }}
+            />
+          )}
+          {showSales && (
+            <SalesSheet
+              state={state}
+              title="Sales"
+              amount={totals.total}
+              summary={`${totals.count} ${totals.count === 1 ? "sale" : "sales"} at this till`}
+              sales={shiftReceipts(state, [shift.id])}
+              currency={currency}
+              onClose={() => setShowSales(false)}
+              onSales={totals.count ? () => onSales({ filter: { shift: [shiftKey(shift)] } }) : undefined}
             />
           )}
           <ItemsSold

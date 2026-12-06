@@ -450,3 +450,11 @@
 .stockState {
   justify-content: flex-end;
 }
+
+.tileButton {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
