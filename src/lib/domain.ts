@@ -1,5 +1,6 @@
 import { currencyDigits, discountAmount, legacyPayment } from "./settings";
 import { canMake, round, shiftStock, stockAmountFits, stockModel, withoutMenuCosts } from "./stock";
+import { withCurrentStockNames } from "./stock-names";
 import type {
   CartLine,
   Expense,
@@ -331,7 +332,7 @@ export function updateShiftMenu(
     menu: current,
     legacyStockUses: legacyStockUses(current, [shift.menu], shift.legacyStockUses),
     stockSets: stockSets.length ? stockSets : undefined,
-    settings: tracked.size ? { ...shift.settings, stockItems: [...tracked.values()] } : shift.settings,
+    settings: tracked.size ? { ...shift.settings, stockItems: withCurrentStockNames([...tracked.values()], current, stockItems) } : shift.settings,
   };
 }
 
