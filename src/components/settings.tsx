@@ -1077,7 +1077,7 @@ function DiscountsPage(props: SettingsProps) {
       title="Discounts"
       help={
         <>
-          <p>One discount per order, taken off the total. The cashier picks it at checkout.</p>
+          <p>The cashier picks one or more at checkout. Each is worked out on the order before discounts, and together they never go below zero.</p>
           <p>{applyNote(props.state)}</p>
         </>
       }

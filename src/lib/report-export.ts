@@ -4,7 +4,7 @@ import { reportImagePages } from "./report-image";
 import { wrapReportText as wrapReceiptText } from "./report-text";
 import type { ShiftReport } from "./report";
 import type { Business, Sale, Shift } from "./types";
-import { paymentNames } from "./domain";
+import { paymentNames, saleDiscounts } from "./domain";
 
 export interface ReceiptTextRow {
   text: string;
@@ -43,10 +43,10 @@ export function receiptExportPages(
         .forEach((text, index) => rows.push({ text, ...(index === 0 ? { amount } : {}) }));
       for (const text of wrapReceiptText(line.options.join(", "), measure, 460)) rows.push({ text, muted: true });
     }
-    if (sale.discount) {
-      rows.push({ text: "Subtotal", amount: fmt(sale.subtotal) });
-      wrapReceiptText(sale.discount.name, measure, 340).forEach((text, index) => rows.push({ text, ...(index === 0 ? { amount: "−" + fmt(sale.discount!.amount) } : {}) }));
-    }
+    const discounts = saleDiscounts(sale);
+    if (discounts.length) rows.push({ text: "Subtotal", amount: fmt(sale.subtotal) });
+    for (const discount of discounts)
+      wrapReceiptText(discount.name, measure, 340).forEach((text, index) => rows.push({ text, ...(index === 0 ? { amount: "−" + fmt(discount.amount) } : {}) }));
     if (sale.splits) for (const part of sale.splits) rows.push({ text: part.name, amount: fmt(part.amount), muted: true });
     if (sale.payment.kind === "cash") {
       rows.push({ text: "Cash received", amount: fmt(sale.received), muted: true }, { text: "Change", amount: fmt(sale.change), muted: true });

@@ -431,7 +431,7 @@ test(
       cart: [{ productId: "tea", quantity: 1, optionIds: [] }],
       soldOut: [],
       tender: "card",
-      discountId: "staff",
+      discountIds: ["staff"],
       received: 900,
       createdAt: new Date().toISOString(),
     });
@@ -442,7 +442,7 @@ test(
     );
     const stored = withDiscount.sales.find((s) => s.id === discounted.id)!;
     assert.equal(stored.total, 900);
-    assert.equal(stored.discount?.amount, 100);
+    assert.equal(stored.discounts?.[0].amount, 100);
     assert.equal(stored.payment.name, "Card");
     for (let attempt = 0; attempt < 5; attempt++) {
       await assert.rejects(cmd({ action: "menu", menu: [], pin: "0000" }), {

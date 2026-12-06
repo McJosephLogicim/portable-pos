@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, CloudOff, Eye, EyeOff, ReceiptText, Search, X } from "lucide-react";
 import type { Booking, RegisterState, Shift } from "@/lib/types";
 import { itemPhotos } from "@/lib/item-photos";
-import { paymentNames } from "@/lib/domain";
+import { discountNames, paymentNames } from "@/lib/domain";
 import { ReceiptItemPreviews } from "./item-preview";
 import { HourChart } from "./insights";
 import { bestSellers, salesByHour } from "@/lib/insights";
@@ -283,7 +283,7 @@ export function SalesScreen({
                     ) : null}
                     {multiDay ? day.format(when) + ", " : ""}
                     {time.format(when)} · {paymentNames(sale)}
-                    {sale.discount ? " · " + sale.discount.name : ""}
+                    {discountNames(sale) ? " · " + discountNames(sale) : ""}
                   </span>
                 </span>
                 <span className="sale-receipt-amount">

@@ -266,7 +266,7 @@ export async function applyEvents(
         cart: sale.lines,
         soldOut: [],
         tender: sale.tender,
-        discountId: sale.discount?.id,
+        discountIds: (sale.discounts ?? (sale.discount ? [sale.discount] : [])).map((d) => d.id),
         received: sale.received,
         parts: sale.splits?.slice(0, -1).map((part) => ({ tender: part.id, amount: part.amount })),
         createdAt: sale.createdAt,

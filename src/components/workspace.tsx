@@ -831,12 +831,12 @@ export function Workspace() {
       show(key, await saveCart(key, next, state.cart)),
     );
   }
-  async function sell(tender: Tender, received: number, discountId?: string, proofs?: string[], parts?: SplitInput[]) {
+  async function sell(tender: Tender, received: number, discountIds?: string[], proofs?: string[], parts?: SplitInput[]) {
     if (!state || !key) throw Error("Register unavailable.");
     setPending(true);
     try {
       const result = await locked("write-" + key, () =>
-        checkout(key, tender, received, state.cart, discountId, proofs, state.shift?.menuVersion ?? "opening", parts),
+        checkout(key, tender, received, state.cart, discountIds, proofs, state.shift?.menuVersion ?? "opening", parts),
       );
       show(key, result.state);
       void flush();
