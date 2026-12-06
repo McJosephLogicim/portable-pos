@@ -2523,6 +2523,43 @@ button.list-row:not(.sell-option):active:not(:disabled):not([aria-disabled="true
   transform: none;
 }
 
+/* ---------- photo + row: two taps side by side ---------- */
+.photo-row {
+  display: flex;
+  align-items: stretch;
+}
+.photo-row > .list-row {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.photo-row-lead {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding-right: 12px;
+}
+.photo-row-photo {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 0 12px 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.photo-row-photo .item-preview {
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast);
+}
+.photo-row-photo:active .item-preview {
+  transform: scale(0.9);
+  opacity: 0.7;
+}
+:root[data-input="keyboard"] .photo-row-photo:active .item-preview {
+  transform: none;
+}
+
 /* ---------- rows never overflow ---------- */
 .list-row > .grow {
   min-width: 0;

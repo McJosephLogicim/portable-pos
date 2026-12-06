@@ -10,11 +10,12 @@ import { shiftKey } from "@/lib/sales-filter";
 import { unitText } from "@/lib/stock";
 import { productsUsingStock } from "@/lib/stock-activity";
 import type { Shift } from "@/lib/types";
-import { ItemPreview } from "./item-preview";
+import { PhotoRow } from "./item-preview";
 import { shiftCurrency } from "./receipt";
 import type { ScheduleProps } from "./schedule";
 import { StockActivityList } from "./stock-activity";
 import { TillCountEditor } from "./till-count-editor";
+import { TillItemSheet, tillItemKind } from "./till-item-sheet";
 import { buzz, Explain, Sheet } from "./ui";
 import styles from "./operations.module.css";
 
@@ -24,11 +25,13 @@ const levelText: Record<StockLevel, string> = { out: "Ran out", low: "Low", ok: 
 /**
  * Where each stock item stands on a shift, out and low first. A row opens the item's activity;
  * someone on the shift, on the phone running its till, also gets Add, Remove and Set total.
+ * For an owner, the photo opens the item's own sheet, as Recipes does.
  */
 export function ShiftStockStatus({ shift, props, assigned }: { shift: Shift; props: ScheduleProps; assigned: boolean }) {
-  const { state } = props;
+  const { state, editor } = props;
   const [all, setAll] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
+  const [itemSheet, setItemSheet] = useState<string | null>(null);
   const rows = shiftStockStatus(shift, state.sales);
   if (!rows.length) return null;
   const photos = itemPhotos(shift.menu, state.menu);
@@ -57,9 +60,9 @@ export function ShiftStockStatus({ shift, props, assigned }: { shift: Shift; pro
       </div>
       <div className="card card-list">
         {(all ? rows : rows.slice(0, SHOWN)).map((row) => (
-          <button type="button" className="list-row" key={row.id} aria-haspopup="dialog" {...blocked(assigned && closing)}
+          <PhotoRow key={row.id} name={row.name} image={photos.get(row.id)} aria-haspopup="dialog" {...blocked(assigned && closing)}
+            onPhoto={editor && tillItemKind(editor, row.id) ? () => setItemSheet(row.id) : undefined}
             onClick={() => { buzz.tap(); setPicked(row.id); }}>
-            <ItemPreview name={row.name} image={photos.get(row.id)} />
             <span className="grow stack">
               <span className="ellipsis">{row.name}</span>
               <span className="label ellipsis">
@@ -74,7 +77,7 @@ export function ShiftStockStatus({ shift, props, assigned }: { shift: Shift; pro
               </span>
             </span>
             <ChevronRight size={16} className="chev" aria-hidden />
-          </button>
+          </PhotoRow>
         ))}
         {rows.length > SHOWN && (
           <button type="button" className="list-row" onClick={() => setAll(!all)} aria-expanded={all}>
@@ -96,6 +99,9 @@ export function ShiftStockStatus({ shift, props, assigned }: { shift: Shift; pro
       )}
       {row && opens === "activity" && (
         <StockActivitySheet row={row} shift={shift} props={props} onSales={onSales} onClose={() => setPicked(null)} />
+      )}
+      {editor && itemSheet && (
+        <TillItemSheet key={itemSheet} editor={editor} stockId={itemSheet} onClose={() => setItemSheet(null)} />
       )}
     </section>
   );

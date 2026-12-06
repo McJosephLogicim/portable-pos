@@ -35,6 +35,7 @@ import { shiftKey } from "@/lib/sales-filter";
 import { shiftName } from "@/lib/shift-name";
 import { reopenShiftProblem } from "@/lib/reopen-shift";
 import { slugId } from "@/lib/settings";
+import type { EditorProps } from "./settings";
 import {
   addDays,
   bookingProfit,
@@ -105,6 +106,8 @@ export interface ScheduleProps {
   onUnexpense?: (id: string) => Promise<void>;
   onStart?: (bookingId: string) => void;
   onJoin?: (shiftId: string) => Promise<void>;
+  /** For an owner: an item photo opens the item's own sheet, as in Recipes. */
+  editor?: EditorProps;
 }
 
 const weekdayLetters = ["S", "M", "T", "W", "T", "F", "S"];
@@ -750,6 +753,7 @@ function BookingSheet({
           currency={currency}
           title={title}
           onAllSales={openSales}
+          editor={props.editor}
           onSales={(productId) => props.onSales({ filter: { shift: [b.id], item: [productId] } })}
         />
         {(till || me.owner || !b.tillClosed) && (
@@ -1807,6 +1811,7 @@ function TillDetailsSheet({ till, props, onClose }: { till: Shift; props: Schedu
           menu={state.menu}
           currency={currency}
           title={title}
+          editor={props.editor}
           onAllSales={() => {
             buzz.tap();
             setShowSales(true);
