@@ -1188,7 +1188,7 @@ export function Workspace() {
           break;
         case "sales":
           page = (
-            <SalesScreen state={state} online={online} onReverse={reverse} onSell={() => go("sell")}
+            <SalesScreen state={state} online={online} onReverse={reverse} onSell={() => go("sell")} onRefresh={() => flush(true)}
               focus={screen.focus ?? null} onBack={screen.focus && previous ? back : undefined} backLabel={backLabel} />
           );
           break;

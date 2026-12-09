@@ -417,7 +417,6 @@ function ProofShot({
         ref={input}
         type="file"
         accept="image/*"
-        capture="environment"
         hidden
         onChange={async (e) => {
           const file = e.target.files?.[0];

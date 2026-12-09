@@ -4059,3 +4059,4 @@ html {
 .add-menu-popup [role="menuitem"].danger-text {
   color: var(--danger);
 }
+.spin { animation: spin 700ms linear infinite; }
