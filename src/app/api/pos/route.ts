@@ -10,9 +10,11 @@ export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   const headers = { "Cache-Control": "no-store" };
+  let action = "unknown";
   try {
     const actor = await authenticatedOwner(request);
     const body = await readCommand(request);
+    if (typeof body === "object" && body && "action" in body && typeof body.action === "string") action = body.action;
     if (typeof body === "object" && body && "action" in body &&
       (body.action === "historyPage" || body.action === "bookingRecords")) {
       return Response.json(
@@ -36,6 +38,8 @@ export async function POST(request: Request) {
     return Response.json(await runCommand(actor, body), { headers });
   } catch (error) {
     if (error instanceof RegisterError) {
+      // Refusals are expected, but they are the only trace of a failed join or open.
+      console.warn("Register refused", action, error.status, error.message);
       return Response.json(
         { error: error.message },
         { status: error.status, headers },
@@ -43,7 +47,9 @@ export async function POST(request: Request) {
     }
     console.error(
       "Register operation failed",
+      action,
       error instanceof Error ? error.name : "UnknownError",
+      error instanceof Error ? error.message.slice(0, 200) : "",
     );
     return Response.json(
       {
