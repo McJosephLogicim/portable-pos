@@ -421,6 +421,13 @@ const command = z.discriminatedUnion("action", [
     pin,
   }),
   z.object({
+    action: z.literal("editExpense"),
+    shiftId: z.uuid(),
+    expenseId: z.uuid(),
+    changes: expense.pick({ label: true, amount: true, source: true, deduction: true }),
+  }),
+  z.object({ action: z.literal("unexpense"), shiftId: z.uuid(), expenseId: z.uuid() }),
+  z.object({
     action: z.literal("close"),
     deviceId: key,
     shiftId: z.uuid(),

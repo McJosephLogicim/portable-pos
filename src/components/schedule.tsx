@@ -97,8 +97,8 @@ export interface ScheduleProps {
   onSaved: (text: string) => void;
   onSales: (focus: SalesFocus) => void;
   onLoadBookingRecords?: (bookingId: string, kind: BookingRecordKind, amount: number) => Promise<BookingRecords>;
-  onEditExpense?: (id: string, input: ExpenseInput) => Promise<void>;
-  onUnexpense?: (id: string) => Promise<void>;
+  onEditExpense?: (shiftId: string, id: string, input: ExpenseInput) => Promise<boolean>;
+  onUnexpense?: (shiftId: string, id: string) => Promise<boolean>;
   onStart?: (bookingId: string) => void;
   onJoin?: (shiftId: string) => Promise<void>;
 }
@@ -339,26 +339,30 @@ function useBookingHistory(
   enabled: boolean,
   online: boolean,
   load: ScheduleProps["onLoadBookingRecords"],
+  revision = 0,
 ): { records?: BookingRecords; status?: ShiftRecordStatus } {
-  const [result, setResult] = useState<{ amount: number; attempt: number; data?: BookingRecords; error?: string }>();
+  const [result, setResult] = useState<{ amount: number; attempt: number; revision: number; data?: BookingRecords; error?: string }>();
   const [attempt, setAttempt] = useState(0);
-  const request = useRef<{ amount: number; attempt: number; load: typeof load; online: boolean; promise: Promise<BookingRecords> } | null>(null);
+  const request = useRef<{ amount: number; attempt: number; revision: number; load: typeof load; online: boolean; promise: Promise<BookingRecords> } | null>(null);
   useEffect(() => {
     if (!enabled || !load) return;
     let current = true;
-    if (request.current?.amount !== amount || request.current.attempt !== attempt || request.current.load !== load || request.current.online !== online) {
-      request.current = { amount, attempt, online, load, promise: load(bookingId, kind, amount) };
+    if (request.current?.amount !== amount || request.current.attempt !== attempt ||
+      request.current.revision !== revision || request.current.load !== load || request.current.online !== online) {
+      request.current = { amount, attempt, revision, online, load, promise: load(bookingId, kind, amount) };
     }
     request.current.promise.then(
-      (data) => { if (current) setResult({ amount, attempt, data }); },
-      (failure) => { if (current) setResult({ amount, attempt, error: errorText(failure) }); },
+      (data) => { if (current) setResult({ amount, attempt, revision, data }); },
+      (failure) => { if (current) setResult({ amount, attempt, revision, error: errorText(failure) }); },
     );
     return () => { current = false; };
-  }, [amount, attempt, bookingId, enabled, kind, load, online]);
+  }, [amount, attempt, bookingId, enabled, kind, load, online, revision]);
   if (!enabled || !load) return {};
-  const latest = result?.amount === amount && result.attempt === attempt ? result : undefined;
+  const latest = result?.amount === amount && result.attempt === attempt && result.revision === revision ? result : undefined;
   if (latest?.data) return { records: latest.data };
   if (latest?.error) return { status: { kind: "unavailable", message: latest.error, retry: () => setAttempt((n) => n + 1) } };
+  // A manual refresh keeps the records on screen until the fresh copy arrives.
+  if (result?.data && result.amount === amount && result.attempt === attempt) return { records: result.data };
   return { status: { kind: "loading" } };
 }
 
@@ -436,9 +440,11 @@ function ShiftMoney({ booking: b, profit: p, started, currency, onSales, onExpen
             </div>
           )}
           <button type="button" className="list-row" aria-haspopup="dialog" onClick={onExpenses}>
-            <span className="grow">Expenses</span>
+            <span className="row gap-6 grow">
+              Expenses
+              <ChevronRight size={16} className="chev" aria-hidden />
+            </span>
             <Money value={-p.expenses} currency={currency} sign />
-            <ChevronRight size={16} className="chev" aria-hidden />
           </button>
           {!breakEven && (
             <div className="list-row">
@@ -480,6 +486,7 @@ function BookingSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [breakdown, setBreakdown] = useState<BookingRecordKind | null>(null);
+  const [expenseRevision, setExpenseRevision] = useState(0);
   const [picking, setPicking] = useState<{ replace?: StaffSlot } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [managing, setManaging] = useState<StaffSlot | null>(null);
@@ -577,7 +584,7 @@ function BookingSheet({
     b.id, "expenses", expenses,
     hasHistory && !pendingExpenses && (expenses > 0 || cachedExpenses.length > 0) &&
       (!recent || (Boolean(till?.closedAt) && expenses !== cachedExpenses.reduce((sum, entry) => sum + entry.amount, 0))),
-    online, props.onLoadBookingRecords,
+    online, props.onLoadBookingRecords, expenseRevision,
   );
   const title = shiftName(b, state);
   const receipts = salesHistory.records
@@ -588,7 +595,6 @@ function BookingSheet({
   const salesStatus = salesHistory.status ?? (props.demo && !receipts.length && salesAmount > 0
     ? { kind: "unavailable" as const, message: "This sample shift only has a sales total." }
     : undefined);
-  const editableTillId = state.shift && !state.shift.closedAt && !state.closingShiftId ? state.shift.id : undefined;
 
   function openSales() {
     buzz.tap();
@@ -778,10 +784,13 @@ function BookingSheet({
           currency={currency}
           timeZone={business.timeZone}
           status={expenseHistory.status}
-          editableTillId={editableTillId}
           sources={{ payments: state.shift?.settings.payments ?? [], teammates: expenseTeammates(state) }}
-          onEdit={props.onEditExpense}
-          onRemove={props.onUnexpense}
+          onEdit={props.onEditExpense && (async (shiftId, id, input) => {
+            if (await props.onEditExpense!(shiftId, id, input)) setExpenseRevision((revision) => revision + 1);
+          })}
+          onRemove={props.onUnexpense && (async (shiftId, id) => {
+            if (await props.onUnexpense!(shiftId, id)) setExpenseRevision((revision) => revision + 1);
+          })}
           onClose={() => setBreakdown(null)}
         />
       )}

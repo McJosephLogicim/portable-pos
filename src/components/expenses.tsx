@@ -162,38 +162,44 @@ function ExpenseRowContent({ expense, currency, time }: {
   );
 }
 
-export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone, status, editableTillId, sources, onEdit, onRemove, onClose }: {
+export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone, status, sources, onEdit, onRemove, onClose }: {
   title: string;
   expenses: Expense[];
   total: number;
   currency: string;
   timeZone: string;
   status?: ShiftRecordStatus;
-  editableTillId?: string;
   sources: ExpenseSources;
-  onEdit?: (id: string, input: ExpenseInput) => Promise<void>;
-  onRemove?: (id: string) => Promise<void>;
+  onEdit?: (shiftId: string, id: string, input: ExpenseInput) => Promise<boolean | void>;
+  onRemove?: (shiftId: string, id: string) => Promise<boolean | void>;
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState<Expense | null>(null);
+  const [saved, setSaved] = useState<Record<string, Expense>>({});
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
   const time = new Intl.DateTimeFormat("en", { timeZone, hour: "numeric", minute: "2-digit" });
+  const shownById = new Map(expenses.map((expense) => [expense.id, saved[expense.id] ?? expense]));
+  for (const expense of Object.values(saved)) if (!shownById.has(expense.id)) shownById.set(expense.id, expense);
+  const shown = [...shownById.values()].filter((expense) => !removed.has(expense.id));
+  const shownTotal = total + shown.reduce((sum, expense) => sum + expense.amount, 0) -
+    expenses.reduce((sum, expense) => sum + expense.amount, 0);
   return (
     <>
       <Sheet title="Expenses" onClose={onClose}>
         <div className="stack gap-4">
-          <Money value={total} currency={currency} className="big-num" />
+          <Money value={shownTotal} currency={currency} className="big-num" />
           <p className="muted">{title}</p>
         </div>
         <ShiftRecordList
           status={status}
           label="Expenses"
           withIcon
-          hasRecords={expenses.length > 0}
+          hasRecords={shown.length > 0}
           empty={<EmptyRow object="expense" title="No expenses yet" detail="Expenses logged for this shift will show here." />}
         >
-          {expenses.map((expense) => {
+          {shown.map((expense) => {
             const content = <ExpenseRowContent expense={expense} currency={currency} time={time} />;
-            return onEdit && expense.shiftId === editableTillId ? (
+            return onEdit ? (
               <button key={expense.id} type="button" className="list-row" aria-haspopup="dialog" onClick={() => {
                 buzz.tap();
                 setEditing(expense);
@@ -208,11 +214,19 @@ export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone,
       {editing && onEdit && (
         <ExpenseSheet
           currency={currency}
-          suggestions={[...new Set(expenses.map((expense) => expense.label))]}
+          suggestions={[...new Set(shown.map((expense) => expense.label))]}
           sources={sources}
           expense={editing}
-          onSave={(input) => onEdit(editing.id, input)}
-          onRemove={onRemove && editing.shiftId === editableTillId ? () => onRemove(editing.id) : undefined}
+          onSave={async (input) => {
+            await onEdit(editing.shiftId, editing.id, input);
+            const next = { ...editing, ...input };
+            if (input.deduction === undefined && input.source !== editing.source) delete next.deduction;
+            setSaved((current) => ({ ...current, [editing.id]: next }));
+          }}
+          onRemove={onRemove ? async () => {
+            await onRemove(editing.shiftId, editing.id);
+            setRemoved((current) => new Set(current).add(editing.id));
+          } : undefined}
           onDismiss={() => setEditing(null)}
         />
       )}

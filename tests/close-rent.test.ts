@@ -51,3 +51,28 @@ test("the server blocks missing, removed or renamed Rent and permits a valid Ren
   assert.ok(closed.shifts.find((shift) => shift.id === till)?.closedAt);
   assert.equal((await close()).shifts.find((shift) => shift.id === till)?.closedAt, closed.shifts[0].closedAt);
 });
+
+test("an owner can edit or remove a closed shift's expense and its drawer difference is worked out again", {
+  skip: !process.env.POS_TEST_DATABASE_URL,
+}, async () => {
+  process.env.DATABASE_URL = process.env.POS_TEST_DATABASE_URL;
+  const owner = randomUUID(), deviceId = randomUUID(), pin = "8392";
+  const call = (input: object) => runCommand(owner, { pin, deviceId, ...input });
+  await call({ action: "setup", name: "Closed expense edit", currency: "USD", timeZone: "UTC" });
+  await call({ action: "menu", menu: [{ id: "tea", name: "Tea", category: "", price: 100, groups: [] }] });
+  const bookingId = await shiftNow(call, pin);
+  const opened = await call({ action: "open", bookingId, openingCash: 1000 });
+  const till = opened.shift!.id;
+  const rent: Expense = { id: randomUUID(), shiftId: till, createdAt: new Date().toISOString(), label: "Rent", amount: 100, source: "till" };
+  await call({ action: "sync", till, events: [{ type: "expense", id: rent.id, shiftId: till, expense: rent }] });
+  const closed = await call({ action: "close", shiftId: till, countedCash: 900 });
+  assert.equal(closed.shifts.find((shift) => shift.id === till)?.difference, 0);
+
+  const edited = await call({ action: "editExpense", shiftId: till, expenseId: rent.id,
+    changes: { label: "Rent", amount: 400, source: "till" } });
+  assert.equal(edited.shifts.find((shift) => shift.id === till)?.difference, 300);
+  assert.equal(edited.bookings?.find((booking) => booking.id === bookingId)?.expenses, 400);
+
+  const removed = await call({ action: "unexpense", shiftId: till, expenseId: rent.id });
+  assert.equal(removed.shifts.find((shift) => shift.id === till)?.difference, -100);
+});

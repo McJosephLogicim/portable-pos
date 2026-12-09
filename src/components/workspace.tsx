@@ -871,15 +871,25 @@ export function Workspace() {
       });
     });
   }
-  async function updateExpense(id: string, input: ExpenseInput) {
+  async function updateExpense(shiftId: string, id: string, input: ExpenseInput) {
     if (!key) throw Error("Register unavailable.");
-    await locked("write-" + key, async () => show(key, await editExpense(key, id, input)));
-    void flush();
+    if (state?.shift?.id === shiftId && !state.closingShiftId && !state.shift.closedAt) {
+      await locked("write-" + key, async () => show(key, await editExpense(key, id, input)));
+      void flush();
+      return false;
+    }
+    await owner({ action: "editExpense", shiftId, expenseId: id, changes: input });
+    return true;
   }
-  async function unexpense(id: string) {
+  async function unexpense(shiftId: string, id: string) {
     if (!key) throw Error("Register unavailable.");
-    await locked("write-" + key, async () => show(key, await removeExpense(key, id)));
-    void flush();
+    if (state?.shift?.id === shiftId && !state.closingShiftId && !state.shift.closedAt) {
+      await locked("write-" + key, async () => show(key, await removeExpense(key, id)));
+      void flush();
+      return false;
+    }
+    await owner({ action: "unexpense", shiftId, expenseId: id });
+    return true;
   }
   async function available(id: string, out: boolean) {
     if (!key) throw Error("Register unavailable.");

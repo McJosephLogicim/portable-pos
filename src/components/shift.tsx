@@ -546,8 +546,8 @@ export function ShiftScreen({
   onJoin?: (shiftId: string) => Promise<void>;
   onClose: (closing: CloseInput, pin: string) => Promise<void>;
   onExpense: (input: ExpenseInput) => Promise<void>;
-  onEditExpense: (id: string, input: ExpenseInput) => Promise<void>;
-  onUnexpense: (id: string) => Promise<void>;
+  onEditExpense: NonNullable<ScheduleProps["onEditExpense"]>;
+  onUnexpense: NonNullable<ScheduleProps["onUnexpense"]>;
   onSell: () => void;
   onGoMenu?: () => void;
   onSchedule: () => void;
@@ -593,8 +593,14 @@ export function ShiftScreen({
     currency,
     disabled: Boolean(state.closingShiftId),
     onExpense,
-    onEditExpense,
-    onUnexpense,
+    onEditExpense: async (id: string, input: ExpenseInput) => {
+      if (!shift) throw new Error("Open the till first.");
+      await onEditExpense(shift.id, id, input);
+    },
+    onUnexpense: async (id: string) => {
+      if (!shift) throw new Error("Open the till first.");
+      await onUnexpense(shift.id, id);
+    },
   };
   const countBlocked = state.closingShiftId ? "This till is closing." : false;
   const needsShift = "Link this till to a shift before closing.";

@@ -586,6 +586,35 @@ export async function runCommand(
         }).where(eq(shifts.id, shift.id));
       }
       view.till = shift.id;
+    } else if (cmd.action === "editExpense" || cmd.action === "unexpense") {
+      ensure(me.owner, "Only an owner can change a shift's expenses.", 403);
+      const [shift] = await tx.select().from(shifts)
+        .where(and(eq(shifts.id, cmd.shiftId), eq(shifts.businessId, business.id)));
+      ensure(shift, "That shift isn't on this account anymore.", 404);
+      const [found] = await tx.select().from(expenses)
+        .where(and(eq(expenses.id, cmd.expenseId), eq(expenses.shiftId, shift.id), isNull(expenses.voidedAt)));
+      ensure(found, "This expense is no longer on that shift.", 409);
+      if (cmd.action === "unexpense") {
+        await tx.update(expenses).set({ voidedAt: new Date().toISOString() }).where(eq(expenses.id, found.id));
+      } else {
+        const { changes } = cmd;
+        ensure(!changes.deduction || (changes.deduction.kind === "member") === (changes.source === "pocket"),
+          "Choose where the expense was paid from.");
+        await tx.update(expenses).set({
+          label: changes.label,
+          amount: changes.amount,
+          source: changes.source,
+          deduction: changes.deduction === undefined
+            ? (changes.source === found.source ? found.deduction : null)
+            : changes.deduction,
+        }).where(eq(expenses.id, found.id));
+      }
+      // A closed shift's drawer difference is worked out again from the corrected expense.
+      if (shift.closedAt && shift.countedCash !== null)
+        await tx.update(shifts)
+          .set(await closingFigures(tx, presentShift(shift, business.currency), shift.countedCash,
+            business.settings?.stockItems, business.menu))
+          .where(eq(shifts.id, shift.id));
     } else if (cmd.action === "close") {
       const [shift] = await tx
         .select()

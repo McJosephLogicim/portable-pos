@@ -14,6 +14,7 @@ import { currencyDigits, defaultSettings, mergeShiftSettings } from "./settings"
 import type {
   Bootstrap,
   ClosingNeedInput,
+  ExpenseInput,
   OpeningExpense,
   Product,
   RegisterMode,
@@ -151,6 +152,8 @@ export interface Closing {
 export type OwnerAction =
   | { action: "reopen"; shiftId: string; closedAt: string; pin: string }
   | { action: "adjustTill"; shiftId: string; requestId: string; change: TillCount }
+  | { action: "editExpense"; shiftId: string; expenseId: string; changes: ExpenseInput }
+  | { action: "unexpense"; shiftId: string; expenseId: string }
   | { action: "completeOnboarding" }
   | { action: "deleteBusiness"; businessId: string; pin: string }
   | ({ action: "open"; expenses?: OpeningExpense[] } & Opening)
@@ -251,6 +254,19 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
         teammates: state.teamRoster ?? (state.team ?? []).filter((person) => person.joined),
       });
       return { ...state, shift, shifts: state.shifts.map((s) => s.id === shift.id ? shift : s) };
+    }
+    case "editExpense":
+    case "unexpense": {
+      const found = (state.expenses ?? []).find((expense) =>
+        expense.id === input.expenseId && expense.shiftId === input.shiftId && !expense.voidedAt);
+      if (!found) throw Error("This expense is no longer on that shift.");
+      if (input.action === "unexpense") {
+        const voided = { ...found, voidedAt: new Date().toISOString() };
+        return { ...state, expenses: state.expenses!.map((expense) => expense.id === found.id ? voided : expense) };
+      }
+      const next = { ...found, ...input.changes };
+      if (input.changes.deduction === undefined && input.changes.source !== found.source) delete next.deduction;
+      return { ...state, expenses: state.expenses!.map((expense) => expense.id === found.id ? next : expense) };
     }
     case "profile": {
       const me = state.me!;
