@@ -99,7 +99,7 @@ export function ReportSaveSheet({ title, filename, text, textPreview, build, onC
     if (!pages || saving) return;
     if (share) {
       if (ready < pages.count) { setError(""); setPrepare(prepare + 1); return; }
-      if (await shareFiles(files.current.list, `Shared ${photos(pages.count)}`) && alive.current) setCompleted(pages.count);
+      if (await shareFiles(files.current.list, `Saved ${photos(pages.count)}`) && alive.current) setCompleted(pages.count);
       return;
     }
     const control = new AbortController();
@@ -122,7 +122,7 @@ export function ReportSaveSheet({ title, filename, text, textPreview, build, onC
   async function saveCurrent() {
     if (!current || !pages || saving) return;
     const name = imageFilename(filename, page, pages.count);
-    if (share) { await shareFiles([new File([current.blob], name, { type: "image/png" })], "Shared 1 photo"); return; }
+    if (share) { await shareFiles([new File([current.blob], name, { type: "image/png" })], "Saved 1 photo"); return; }
     setError("");
     try {
       await downloadImageFile(current.blob, name);
