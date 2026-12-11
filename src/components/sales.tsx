@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, CloudOff, Eye, EyeOff, ReceiptText, Search, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, CloudOff, Eye, EyeOff, ReceiptText, RefreshCw, Search, X } from "lucide-react";
+import { blocked } from "@/lib/reject";
 import type { Booking, RegisterState, Shift } from "@/lib/types";
 import { itemPhotos } from "@/lib/item-photos";
 import { discountNames, paymentNames } from "@/lib/domain";
@@ -56,6 +57,7 @@ export function SalesScreen({
   state,
   online,
   onReverse,
+  onRefresh,
   onSell,
   focus,
   onBack,
@@ -64,6 +66,8 @@ export function SalesScreen({
   state: RegisterState;
   online: boolean;
   onReverse: (saleId: string, reason: string, pin: string) => Promise<void>;
+  /** Pulls in sales from this and other phones now, instead of waiting for the next sync. */
+  onRefresh: () => Promise<void>;
   onSell: () => void;
   focus: SalesFocus | null;
   onBack?: () => void;
@@ -77,6 +81,7 @@ export function SalesScreen({
   const [filtering, setFiltering] = useState(false);
   const [searching, setSearching] = useState(false);
   const [figuresHidden, setFiguresHidden] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const searchButton = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
   const shifts = useMemo(
@@ -189,6 +194,23 @@ export function SalesScreen({
             </>
           )}
         </h1>
+        <button
+          type="button"
+          className="round"
+          aria-label="Refresh sales"
+          title="Refresh sales"
+          aria-busy={refreshing}
+          {...blocked(!online && "You're offline. Sales refresh when you reconnect.")}
+          onClick={() => {
+            if (refreshing) return;
+            setRefreshing(true);
+            // Keep the spin long enough to read as a refresh, even when the sync is instant.
+            const settle = new Promise((done) => setTimeout(done, 600));
+            void Promise.all([onRefresh().catch(() => {}), settle]).finally(() => setRefreshing(false));
+          }}
+        >
+          <RefreshCw size={19} aria-hidden="true" className={refreshing ? "spinning" : undefined} />
+        </button>
         {state.sales.length > 0 && (
           <button
             type="button"
