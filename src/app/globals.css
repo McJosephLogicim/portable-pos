@@ -2703,6 +2703,12 @@ button.list-row:not(.sell-option):active:not(:disabled):not([aria-disabled="true
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+.spinning {
+  animation: spin 800ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinning { animation-duration: 2400ms; }
+}
 .photo-pick.face .photo-slot {
   border-radius: 50%;
   mask: none;

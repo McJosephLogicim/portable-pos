@@ -1058,6 +1058,12 @@ export function Workspace() {
     void flush();
   }
 
+  async function refreshSales() {
+    // A background sync may already be running; wait for it, then pull everything in fresh.
+    while (syncBusy.current) await new Promise((done) => setTimeout(done, 150));
+    await flush(true);
+  }
+
   function refreshConnection() {
     const connected = navigator.onLine;
     setOnline(connected);
@@ -1216,7 +1222,7 @@ export function Workspace() {
           break;
         case "sales":
           page = (
-            <SalesScreen state={state} online={online} onReverse={reverse} onSell={() => go("sell")}
+            <SalesScreen state={state} online={online} onReverse={reverse} onRefresh={refreshSales} onSell={() => go("sell")}
               focus={screen.focus ?? null} onBack={screen.focus && previous ? back : undefined} backLabel={backLabel} />
           );
           break;
