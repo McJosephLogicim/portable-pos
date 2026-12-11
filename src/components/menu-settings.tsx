@@ -16,7 +16,7 @@ import { SuggestInput, type Suggestion } from "./combobox";
 import { ItemPreview } from "./item-preview";
 import { MultiSelect } from "./multi-select";
 import { AddButton, AddMenu } from "./add-menu";
-import { buzz, currencySymbol, EmptyState, Explain, formatMoney, Money, MoneyField, PhotoPicker, usePin } from "./ui";
+import { buzz, currencySymbol, EmptyState, errorText, Explain, formatMoney, Money, MoneyField, PhotoPicker, usePin } from "./ui";
 import {
   matches,
   andText,
@@ -33,6 +33,8 @@ import {
   useRecordSelect,
 } from "./records";
 import { blocked } from "@/lib/reject";
+import { bulkChoices, choiceKey, choicesOn, type ChoiceEdit } from "@/lib/menu-bulk";
+import styles from "./operations.module.css";
 
 /* ---------- shared pieces ---------- */
 
@@ -43,16 +45,6 @@ type GroupDraft = Omit<OptionGroup, "options"> & { options: OptionDraft[] };
 const priceText = (minor: number, currency: string) => (minor ? amountText(minor, currency).replace(/\.0+$/, "") : "");
 
 const blankOption = (): OptionDraft => ({ id: crypto.randomUUID(), name: "", price: "" });
-
-/** A choice's identity across the menu: the same name, kind and options. */
-function choiceKey(g: Omit<OptionGroup, "id">) {
-  return (
-    (g.required ? "1" : "0") +
-    g.name.trim().toLocaleLowerCase() +
-    "|" +
-    g.options.map((o) => o.name.trim().toLocaleLowerCase() + ":" + o.price).join(",")
-  );
-}
 
 /** Categories, choices and options already on the menu, so they're picked instead of retyped. */
 function reusable(menu: Product[], skip: string | undefined, currency: string) {
@@ -944,10 +936,13 @@ export function MenuPage({ costingView = false, onPreview, ...props }: RecipesPr
           menuCategories={categories}
           onAddCategory={addCategory}
           currency={business.currency}
+          simple={simple}
+          liveShift={live}
+          counted={props.state.shift ? Object.keys(stockLeft(props.state.shift, [])) : []}
           onClose={() => setBulkEdit(null)}
-          onSave={async (items) => {
+          onSave={async (items, counts) => {
             const byId = new Map(items.map((p) => [p.id, p]));
-            const saved = await commit.menu(menu.map((p) => byId.get(p.id) ?? p), "Saved " + plural(items.length, "item"));
+            const saved = await commit.menu(menu.map((p) => byId.get(p.id) ?? p), "Saved " + plural(items.length, "item"), counts);
             if (saved) select.done();
             return saved;
           }}
@@ -1141,14 +1136,32 @@ function QuickAddSheet({
 }
 
 type PriceChange = "set" | "up" | "down";
+type BulkPart = "category" | "price" | "stock" | "cost";
+type StockSetting = "off" | "count";
 
-/** One change to several items: move them to a category, or set, raise or lower their prices. */
+const stockOf = (p: Product) => (p.uses?.length ? "uses" : p.stock ? "count" : "off");
+const stockNames = { off: "Off", count: "Count it", uses: "Uses stock" } as const;
+
+/** One value shared by every item, or undefined when they differ. */
+function shared<T>(items: Product[], of: (p: Product) => T) {
+  const values = items.map((p) => JSON.stringify(of(p) ?? null));
+  return items.length && values.every((v) => v === values[0]) ? of(items[0]) : undefined;
+}
+
+/**
+ * Changes several items at once: category, price, stock, cost and choices. Each part stays
+ * "as is" until Change is tapped. Choices on the items can come off or be changed, and
+ * new ones go on every item.
+ */
 function BulkEditSheet({
   items,
   menu,
   menuCategories,
   onAddCategory,
   currency,
+  simple,
+  liveShift,
+  counted,
   onSave,
   onClose,
 }: {
@@ -1157,90 +1170,387 @@ function BulkEditSheet({
   menuCategories: string[];
   onAddCategory: (name: string, itemIds: string[]) => Promise<boolean>;
   currency: string;
-  onSave: (items: Product[]) => Promise<boolean>;
+  simple: boolean;
+  liveShift: boolean;
+  /** Stock the open shift already counts. */
+  counted: string[];
+  onSave: (items: Product[], counts?: Record<string, number>) => Promise<boolean>;
   onClose: () => void;
 }) {
+  const [open, setOpen] = useState<BulkPart[]>([]);
   const [category, setCategory] = useState("");
   const [change, setChange] = useState<PriceChange>("set");
   const [amount, setAmount] = useState("");
+  const [stock, setStock] = useState<StockSetting>("count");
+  const [stockCounts, setStockCounts] = useState<Record<string, string>>({});
+  const money = (v?: number) => priceText(v ?? 0, currency);
+  const sharedLabor = shared(items, (p) => p.costing?.laborPerServing ?? 0);
+  const sharedOther = shared(items, (p) => p.costing?.otherPerServing ?? 0);
+  const sharedMargin = shared(items, (p) => p.costing?.targetMargin);
+  const [cost, setCost] = useState({ labor: "", other: "", margin: "" });
+  const [off, setOff] = useState<string[]>([]);
+  const [groups, setGroups] = useState<GroupDraft[]>([]);
+  const [replacing, setReplacing] = useState<Record<string, string>>({});
   const { busy, error, run } = useRecordSave(onClose);
+  const reuse = useMemo(() => reusable(menu, undefined, currency), [menu, currency]);
+  const existing = useMemo(() => choicesOn(items), [items]);
+  const isOpen = (part: BulkPart) => open.includes(part);
+
+  function toggle(part: BulkPart) {
+    buzz.tap();
+    if (isOpen(part)) {
+      setOpen(open.filter((p) => p !== part));
+      if (part === "category") setCategory("");
+      if (part === "price") setAmount("");
+      if (part === "cost") setCost({ labor: "", other: "", margin: "" });
+      return;
+    }
+    setOpen([...open, part]);
+    if (part === "category") setCategory(shared(items, (p) => p.category.trim()) ?? "");
+    if (part === "stock") {
+      const now = shared(items, stockOf);
+      setStock(now === "off" ? "count" : "off");
+    }
+    if (part === "cost")
+      setCost({
+        labor: sharedLabor === undefined ? "" : money(sharedLabor),
+        other: sharedOther === undefined ? "" : money(sharedOther),
+        margin: sharedMargin === undefined ? "" : String(sharedMargin),
+      });
+  }
+
+  // Items using stock keep their recipe in Simple mode, where it can't be seen.
+  const stockApplies = (p: Product) => !(simple && p.uses?.length);
+  const askCounts =
+    isOpen("stock") && stock === "count" && liveShift
+      ? items.filter((p) => stockApplies(p) && stockOf(p) !== "count" && !counted.includes(p.id))
+      : [];
+
   let value: number | undefined;
+  let next: Product[] = items;
+  let problem = "";
   try {
     if (amount) value = parseMoney(amount, currency);
   } catch {
-    // Wait for a complete amount before previewing.
+    problem = "Enter a valid amount.";
   }
-  const priceOf = (p: Product) =>
-    value === undefined ? p.price : change === "set" ? value : change === "up" ? p.price + value : p.price - value;
-  const next = items.map((p) => ({ ...p, ...(category.trim() ? { category: category.trim() } : {}), price: priceOf(p) }));
-  const changed = next.filter((p, i) => p.price !== items[i].price || p.category !== items[i].category);
-  const negative = next.filter((p) => p.price < 0);
-  const what = plural(items.length, "item");
+  try {
+    const optional = (v: string) => (v.trim() ? parseMoney(v, currency) : undefined);
+    const labor = isOpen("cost") ? optional(cost.labor) : undefined;
+    const other = isOpen("cost") ? optional(cost.other) : undefined;
+    const margin = isOpen("cost") && cost.margin.trim() ? readTargetMargin(cost.margin) : undefined;
+    const edits: ChoiceEdit[] = parseChoices(groups, currency).map((group) => ({ group, replaces: replacing[group.id] }));
+    const offKeys = new Set(off);
+    next = items.map((p) => {
+      const out: Product = { ...p, groups: bulkChoices(p, offKeys, edits) };
+      if (isOpen("category")) out.category = category.trim();
+      if (value !== undefined)
+        out.price = change === "set" ? value : change === "up" ? p.price + value : p.price - value;
+      if (isOpen("stock") && stockApplies(p)) {
+        delete out.uses;
+        delete out.stock;
+        if (stock === "count") out.stock = true;
+        if (p.costing?.batch?.deductFromStock) {
+          const { deductFromStock: _, ...batch } = p.costing.batch;
+          out.costing = { ...p.costing, batch };
+        }
+      }
+      if (labor !== undefined || other !== undefined || margin !== undefined)
+        out.costing = {
+          ...out.costing,
+          ...(labor !== undefined ? { laborPerServing: labor } : {}),
+          ...(other !== undefined ? { otherPerServing: other } : {}),
+          ...(margin !== undefined ? { targetMargin: margin } : {}),
+        };
+      return out;
+    });
+  } catch (e) {
+    problem ||= errorText(e);
+  }
+
   const before = new Map(items.map((p) => [p.id, p]));
+  const facets = (p: Product) => {
+    const old = before.get(p.id)!;
+    const differs = (of: (x: Product) => unknown) => JSON.stringify(of(p) ?? null) !== JSON.stringify(of(old) ?? null);
+    return [
+      differs((x) => x.groups.map(({ id: _, options, ...g }) => ({ ...g, options: options.map(({ id: _o, ...o }) => o) }))) && "choices",
+      (differs((x) => x.uses) || differs((x) => x.stock)) && (p.stock ? "counted" : "not counted"),
+      differs((x) => [x.costing?.laborPerServing, x.costing?.otherPerServing, x.costing?.targetMargin]) && "cost",
+    ].filter(Boolean) as string[];
+  };
+  const changed = problem
+    ? []
+    : next.filter((p) => p.price !== before.get(p.id)!.price || p.category !== before.get(p.id)!.category || facets(p).length);
+  const negative = next.filter((p) => p.price < 0);
+  const missingCount = askCounts.some((p) => countOf(stockCounts[p.id]) === undefined);
+  const what = plural(items.length, "item");
+  const touched = open.length || off.length || groups.length;
+
+  const row = (part: BulkPart, title: string, detail: string) => (
+    <button type="button" className="list-row" aria-expanded={isOpen(part)} onClick={() => toggle(part)}>
+      <span className="grow stack">
+        <span>{title}</span>
+        <span className="label ellipsis">{detail}</span>
+      </span>
+      <span className={"record-end " + (isOpen(part) ? "" : styles.bulkChange)}>{isOpen(part) ? "Keep as is" : "Change"}</span>
+    </button>
+  );
+  const sharedCategory = shared(items, (p) => p.category.trim());
+  const sharedPrice = shared(items, (p) => p.price);
+  const sharedStock = shared(items, stockOf);
+  const prices = items.map((p) => p.price);
+  const moneyDetail = (label: string, v: number | undefined) =>
+    v === undefined ? "Different " + label.toLowerCase() : v ? `${label} ${formatMoney(v, currency)}` : "No " + label.toLowerCase();
+
   return (
     <RecordSheet
       noun="items"
       title={"Edit " + what}
       help={
         <>
-          <p>Fill in only what should change. Anything left blank keeps each item's own value.</p>
-          <p>Changes go live on Sell right away. Photos, choices and stock are set on each item.</p>
+          <p>Tap Change on what should be the same on every item. Everything else keeps each item's own value.</p>
+          <p>Choices: take one off, change it on the items that have it, or add a new one to every item. A new choice replaces one with the same name.</p>
+          <p>Name, photo and recipe are set on each item. Changes go live on Sell right away.</p>
         </>
       }
       editing
       busy={busy}
       error={error || (negative.length ? `That takes ${namesText(negative.map((p) => p.name))} below zero.` : "")}
-      saveBlocked={amount && value === undefined ? "Enter a valid amount." : negative.length ? "Prices must be zero or higher." : !changed.length && "Change a price or category first."}
+      saveBlocked={
+        problem ||
+        (negative.length
+          ? "Prices must be zero or higher."
+          : missingCount
+            ? "Enter how many of each you have now."
+            : !changed.length && (touched ? "These are already the values on every item." : "Tap Change on what should change first."))
+      }
       saveLabel={"Save " + what}
-      onSave={() => void run(() => onSave(next))}
+      onSave={() =>
+        void run(() => {
+          const counts = askCounts.length
+            ? Object.fromEntries(askCounts.map((p) => [p.id, countOf(stockCounts[p.id])!]))
+            : undefined;
+          return onSave(changed, counts);
+        })
+      }
       onClose={onClose}
     >
-      <div className="card card-pad stack gap-14">
-        <MenuCategoryField
-          label="Move to category"
-          value={category}
-          onChange={setCategory}
-          menu={menu}
-          saved={menuCategories}
-          placeholder="Keep as is"
-          onAdd={onAddCategory}
-        />
+      <div className="card card-list">
+        {row("category", "Category", sharedCategory === undefined ? "Different categories" : sharedCategory || "No category")}
+        {isOpen("category") && (
+          <div className={"stack gap-10 " + styles.bulkPart}>
+            <MenuCategoryField
+              label="Move to category"
+              value={category}
+              onChange={setCategory}
+              menu={menu}
+              saved={menuCategories}
+              placeholder="No category"
+              onAdd={onAddCategory}
+            />
+          </div>
+        )}
+
+        {row(
+          "price",
+          "Price",
+          sharedPrice !== undefined
+            ? formatMoney(sharedPrice, currency)
+            : `${formatMoney(Math.min(...prices), currency)} – ${formatMoney(Math.max(...prices), currency)}`,
+        )}
+        {isOpen("price") && (
+          <div className={"stack gap-12 " + styles.bulkPart}>
+            <div className="segmented" role="group" aria-label="How to change the price">
+              {(
+                [
+                  ["set", "Set to"],
+                  ["up", "Raise by"],
+                  ["down", "Lower by"],
+                ] as const
+              ).map(([id, text]) => (
+                <button key={id} type="button" aria-pressed={change === id} onClick={() => setChange(id)}>
+                  {text}
+                </button>
+              ))}
+            </div>
+            <MoneyField
+              label={change === "set" ? "New price" : change === "up" ? "Raise each by" : "Lower each by"}
+              placeholder={change === "set" ? "Keep as is" : "0"}
+              value={amount}
+              onChange={setAmount}
+              currency={currency}
+            />
+          </div>
+        )}
+
+        {row("stock", "Stock", sharedStock ? stockNames[sharedStock] : "Different settings")}
+        {isOpen("stock") && (
+          <div className={"stack gap-12 " + styles.bulkPart}>
+            <div className="segmented" role="group" aria-label="How these items are counted">
+              {(["off", "count"] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={stock === id}
+                  onClick={() => {
+                    buzz.tap();
+                    setStock(id);
+                  }}
+                >
+                  {stockNames[id]}
+                </button>
+              ))}
+            </div>
+            {simple && items.some((p) => !stockApplies(p)) && (
+              <p className="label">Items that use stock keep their recipe.</p>
+            )}
+            {askCounts.length > 0 && (
+              <div className="stack gap-8">
+                <span className="field-label row gap-6">
+                  How many do you have now?
+                  <Explain title="How many do you have now?">
+                    The open shift starts counting these now. Each sells out at zero.
+                  </Explain>
+                </span>
+                <div>
+                  {askCounts.map((p) => (
+                    <StockCount
+                      key={p.id}
+                      item={{ id: p.id, name: p.name, unit: "piece" }}
+                      value={stockCounts[p.id] ?? ""}
+                      onChange={(v) => setStockCounts((all) => ({ ...all, [p.id]: v }))}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!simple &&
+          row(
+            "cost",
+            "Cost per serving",
+            [moneyDetail("Labor", sharedLabor), moneyDetail("Other", sharedOther)].join(" · "),
+          )}
+        {!simple && isOpen("cost") && (
+          <div className={"stack gap-14 " + styles.bulkPart}>
+            <div className="grid-2">
+              <MoneyField
+                label="Labor per serving"
+                placeholder={sharedLabor === undefined ? "Keep as is" : "0"}
+                value={cost.labor}
+                onChange={(labor) => setCost({ ...cost, labor })}
+                currency={currency}
+              />
+              <MoneyField
+                label="Other cost per serving"
+                placeholder={sharedOther === undefined ? "Keep as is" : "0"}
+                value={cost.other}
+                onChange={(other) => setCost({ ...cost, other })}
+                currency={currency}
+              />
+            </div>
+            <label className="field">
+              <span>Target margin override (%)</span>
+              <input
+                className="input"
+                inputMode="decimal"
+                maxLength={12}
+                placeholder="Keep as is"
+                value={cost.margin}
+                onChange={(e) => setCost({ ...cost, margin: e.target.value })}
+              />
+            </label>
+          </div>
+        )}
       </div>
-      <div className="card card-pad stack gap-12">
-        <span className="strong">Price</span>
-        <div className="segmented" role="group" aria-label="How to change the price">
-          {(
-            [
-              ["set", "Set to"],
-              ["up", "Raise by"],
-              ["down", "Lower by"],
-            ] as const
-          ).map(([id, text]) => (
-            <button key={id} type="button" aria-pressed={change === id} onClick={() => setChange(id)}>
-              {text}
-            </button>
-          ))}
-        </div>
-        <MoneyField
-          label={change === "set" ? "New price" : change === "up" ? "Raise each by" : "Lower each by"}
-          placeholder={change === "set" ? "Keep as is" : "0"}
-          value={amount}
-          onChange={setAmount}
+
+      <section className="stack gap-12" aria-label="Choices">
+        <h3 className="group-title">Choices</h3>
+        {existing.length > 0 && (
+          <div className="card card-list">
+            {existing.map(({ key, group, count }) => {
+              const isOff = off.includes(key);
+              const editing = Object.values(replacing).includes(key);
+              return (
+                <div className="list-row" key={key}>
+                  <span className="grow stack">
+                    <span className={"ellipsis" + (isOff ? " g" : "")}>{group.name}</span>
+                    <span className="label ellipsis">
+                      {isOff
+                        ? "Comes off"
+                        : editing
+                          ? "Changing below"
+                          : [
+                              group.required ? "Pick one" : "Add-ons",
+                              count === items.length ? "all" : `${count} of ${items.length}`,
+                            ].join(" · ")}
+                    </span>
+                  </span>
+                  {isOff ? (
+                    <button type="button" className="btn ghost small" onClick={() => setOff(off.filter((k) => k !== key))}>
+                      Keep
+                    </button>
+                  ) : (
+                    !editing && (
+                      <span className={"row " + styles.choiceActions}>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          aria-label={"Change " + group.name}
+                          onClick={() => {
+                            buzz.tap();
+                            const [draft] = draftChoices([{ ...group, id: crypto.randomUUID() }], currency);
+                            draft.options = draft.options.map((o) => ({ ...o, id: crypto.randomUUID() }));
+                            setGroups([...groups, draft]);
+                            setReplacing({ ...replacing, [draft.id]: key });
+                          }}
+                        >
+                          Change
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          aria-label={"Take off " + group.name}
+                          onClick={() => setOff([...off, key])}
+                        >
+                          Take off
+                        </button>
+                      </span>
+                    )
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <ItemChoices
+          groups={groups}
+          reuse={reuse}
           currency={currency}
+          onChange={(list) => {
+            setGroups(list);
+            setReplacing(Object.fromEntries(Object.entries(replacing).filter(([id]) => list.some((g) => g.id === id))));
+          }}
         />
-      </div>
+      </section>
+
       {changed.length > 0 && (
         <RecordGroup title={"What changes · " + plural(changed.length, "item")}>
           {changed.slice(0, 5).map((p) => {
             const old = before.get(p.id)!;
+            const parts = facets(p);
+            const detail = [
+              old.category !== p.category && (old.category || "No category") + " → " + (p.category || "No category"),
+              parts.length > 0 && parts.join(", ").replace(/^./, (c) => c.toUpperCase()),
+            ].filter(Boolean).join(" · ");
             return (
               <div className="list-row" key={p.id}>
                 <ItemPreview name={p.name} image={p.image} />
                 <span className="grow stack">
                   <span className="ellipsis">{p.name}</span>
-                  {old.category !== p.category && (
-                    <span className="label ellipsis">{(old.category || "No category") + " → " + p.category}</span>
-                  )}
+                  {detail && <span className="label ellipsis">{detail}</span>}
                 </span>
                 <span className="record-end">
                   {old.price === p.price ? (

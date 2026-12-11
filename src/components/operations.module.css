@@ -467,3 +467,12 @@
   text-align: start;
   cursor: pointer;
 }
+
+/* Change and Take off beside a choice in the menu bulk edit, tight enough for 320px. */
+.choiceActions {
+  flex: none;
+  margin-right: -10px;
+}
+.choiceActions :global(.btn) {
+  padding: 0 10px;
+}
