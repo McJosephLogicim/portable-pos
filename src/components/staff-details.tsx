@@ -46,7 +46,7 @@ function IdPhoto({ label, hint, required, value, onChange }: {
   const id = label.replace(/\s+/g, "-").toLowerCase();
   return (
     <div className={"proof" + (value ? " has" : "")}>
-      <label htmlFor={id} className="proof-slot" aria-busy={busy} aria-label={(value ? "Retake " : "Add ") + label}>
+      <label htmlFor={id} className="proof-slot" aria-busy={busy} aria-label={(value ? "Change " : "Add ") + label}>
         {src ? <img src={src} alt="" /> : <Camera size={20} strokeWidth={1.7} />}
       </label>
       <span className="grow stack">
@@ -55,7 +55,7 @@ function IdPhoto({ label, hint, required, value, onChange }: {
           {!required && <span className="label"> · Optional</span>}
         </span>
         <span className="label" role="status">
-          {error || (busy ? "Preparing photo…" : value ? "Tap the photo to retake." : hint)}
+          {error || (busy ? "Preparing photo…" : value ? "Tap the photo to change it." : hint)}
         </span>
       </span>
       {value && (
