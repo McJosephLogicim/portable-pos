@@ -711,8 +711,8 @@ export function makeSale(input: SaleInput): Sale {
     const needsId = discounts?.find((d) => input.shift.settings.discounts.find((s) => s.id === d.id)?.proof);
     throw Error(
       needsId
-        ? `Take a photo of the ${needsId.name} ID first.`
-        : `Take a photo of the ${(parts.find((p) => methodFor(p.id)?.proof) ?? method).name} payment first.`,
+        ? `Add a photo of the ${needsId.name} ID first.`
+        : `Add a photo of the ${(parts.find((p) => methodFor(p.id)?.proof) ?? method).name} payment first.`,
     );
   }
   if (proofs.length) sale.proofs = proofs.slice(0, 8);

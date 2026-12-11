@@ -369,7 +369,7 @@ function OptionAvailability({
 
 type Done = { sale: Sale; shiftNumber: number };
 
-/** A photo taken at checkout. It stays on the phone until the sale syncs. */
+/** A photo added at checkout, from the camera or the gallery. It stays on the phone until the sale syncs. */
 function ProofShot({
   label,
   hint,
@@ -391,7 +391,7 @@ function ProofShot({
       <button
         type="button"
         className="proof-slot"
-        aria-label={(value ? "Retake " : "Take ") + label}
+        aria-label={(value ? "Change " : "Add ") + label}
         aria-busy={busy}
         disabled={busy}
         onClick={() => {
@@ -407,7 +407,7 @@ function ProofShot({
           {required && !value ? <span className="proof-tag">Needed</span> : null}
         </span>
         <span className="label" role="status">
-          {error || (busy ? "Preparing photo…" : value ? "Photo ready. Tap to retake." : hint)}
+          {error || (busy ? "Preparing photo…" : value ? "Photo ready. Tap to change." : hint)}
         </span>
       </span>
       {value && (
@@ -419,7 +419,6 @@ function ProofShot({
         ref={input}
         type="file"
         accept="image/*"
-        capture="environment"
         hidden
         onChange={async (e) => {
           const file = e.target.files?.[0];
@@ -539,8 +538,8 @@ function Checkout({
   const missing = chosen ? proofsNeeded(shift, chosen.id, discountIds, parts) > proofs.length : false;
   const missingId = needsId.find((d) => !idPhotos[d.id]);
   const missingText = missingId
-    ? `Take a photo of the ${missingId.name} ID first.`
-    : `Take a photo of the ${chosen?.name ?? ""} payment first.`;
+    ? `Add a photo of the ${missingId.name} ID first.`
+    : `Add a photo of the ${chosen?.name ?? ""} payment first.`;
   const canPay = !busy && !blocked && lines.length > 0 && !missing;
   // Why Charge can't go ahead, said when the button is tapped anyway.
   const payRefusal = blocked
@@ -573,7 +572,7 @@ function Checkout({
     : !partTyped ? `Enter how much was paid in ${chosen.name}.`
     : partTyped >= due ? `That covers the rest. Take it as ${chosen.name} below.`
     : parts.length >= 7 ? "Split the payment into 8 parts at most."
-    : chosen.proof && !payPhoto ? `Take a photo of the ${chosen.name} payment first.`
+    : chosen.proof && !payPhoto ? `Add a photo of the ${chosen.name} payment first.`
     : false;
 
   function addPart() {
