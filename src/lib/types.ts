@@ -151,9 +151,19 @@ export interface StockSet {
   /** This event counted an existing catalog or menu item. */
   catalogItem?: true;
   stockId: string;
+  /** With `addition`, what came in, or went out when negative. Otherwise the new total. */
   amount: number;
   /** ISO time it was set. */
   at: string;
+  /** Who made the change. */
+  by?: string;
+}
+/** Where an opening amount came from. */
+export type StockStart = "counted" | "carried" | "saved";
+export interface StockOrigin {
+  items: Record<string, StockStart>;
+  /** The closed shift of the same organizer and event whose closing counts were carried over. */
+  from?: { id: string; number: number; bookingId?: string };
 }
 export interface StockUse {
   stockId: string;
@@ -168,8 +178,8 @@ export interface Expense {
   createdAt: string;
   label: string;
   amount: number;
-  /** Paid from a till payment method or by a teammate. */
-  source: "till" | "pocket";
+  /** Paid from a till payment method, by a teammate, or from somewhere else ("other": no source to track). */
+  source: "till" | "pocket" | "other";
   /** Selected source at the time of the expense. Older rows used the cash drawer or the logger. */
   deduction?: ExpenseDeduction | null;
   /** Who logged it. */
@@ -198,6 +208,9 @@ export interface ClosingNeedInput {
   stockId: string;
   /** Accepted for quantities saved by earlier app versions. New selections only need an id. */
   amount?: number;
+  /** Equipment typed in at closing that isn't on the stock list yet. */
+  name?: string;
+  unit?: string;
 }
 /** Item details captured at closing so the list survives catalog edits. */
 export interface ClosingNeed extends ClosingNeedInput {
@@ -231,6 +244,8 @@ export interface Shift {
   difference?: number;
   /** Opening count of each stock item, by stock item id. */
   stock?: Record<string, number>;
+  /** How each opening amount was set: counted, carried over, or the saved starting amount. */
+  stockOrigin?: StockOrigin;
   /** What was counted at closing, by stock item id. */
   closingStock?: Record<string, number>;
   /** Amounts on hand set during the shift, in the order they were set. Sales after each one take from it. */
@@ -280,7 +295,10 @@ export interface Sale {
   createdAt: string;
   lines: ReceiptLine[];
   subtotal: number;
-  discount?: { id: string; name: string; amount: number };
+  /** Every discount taken off, in the shift's discount order. Read with saleDiscounts(). */
+  discounts?: SaleDiscount[];
+  /** Receipts saved before a sale could take more than one discount. */
+  discount?: SaleDiscount;
   total: number;
   tender: Tender;
   payment: Pick<PaymentMethod, "id" | "name" | "kind" | "icon" | "presetId">;
@@ -297,6 +315,11 @@ export interface Sale {
   /** Photos of the payment or discount ID. Data URLs until they sync. */
   proofs?: string[];
 }
+export interface SaleDiscount {
+  id: string;
+  name: string;
+  amount: number;
+}
 /** One method's share of a split sale. */
 export type SalePart = Sale["payment"] & { amount: number };
 export interface StockCountEvent {
@@ -305,9 +328,11 @@ export interface StockCountEvent {
   shiftId: string;
   at: string;
   item: Pick<StockItem, "id" | "name" | "unit">;
+  /** With `addition`, what came in, or went out when negative. Otherwise the new total. */
   amount: number;
   addition: boolean;
   previous: number | null;
+  by?: string;
 }
 export interface ReversalEvent {
   type: "reversal";
@@ -351,6 +376,24 @@ export interface Member {
   /** Pending invites only, for the owner: the code in their /i/ link. */
   inviteCode?: string;
   photo?: string;
+  /** Staff records. Only the person and the business owners see them. */
+  details?: StaffDetails;
+}
+/** What the team fills in for staff records, event coordination and emergencies. */
+export interface StaffDetails {
+  /** YYYY-MM-DD. */
+  birthday?: string;
+  email?: string;
+  phone?: string;
+  /** Picked on the map, the same way a shift's location is. */
+  address?: Place;
+  emergencyName?: string;
+  emergencyRelationship?: string;
+  emergencyPhone?: string;
+  /** A private photo of any government-issued ID. */
+  validId?: string;
+  /** A private photo of a health ID or certificate. Optional. */
+  healthId?: string;
 }
 /** The joined teammates visible to everyone in the business. */
 export type TeamRosterMember = Pick<Member, "id" | "name" | "owner" | "primaryOwner">;
@@ -362,6 +405,7 @@ export interface Me {
   roles: Role[];
   owner: boolean;
   photo?: string;
+  details?: StaffDetails;
 }
 export interface Place {
   name: string;
@@ -396,8 +440,10 @@ export interface Booking {
   /** People needed. */
   seats: number;
   staff: StaffSlot[];
-  /** Legacy scheduled rent, owner only. Profit uses logged expenses instead. */
+  /** Rent or booth fee, owner only. When set, the till must log Rent before closing. Profit uses logged expenses instead. */
   rent?: number;
+  /** Shared with the team in place of the amount: rent is set, so the till must log Rent before closing. */
+  rentDue?: boolean;
   /** Sales that earn the incentive. 0 means no quota. */
   quota: number;
   /** Paid to each person on the shift when sales reach the quota. */
@@ -434,6 +480,8 @@ export interface Bootstrap {
   business: Business | null;
   me?: Me | null;
   team?: Member[];
+  /** Owners only: the code in the team's open /i/ link, while it is on. */
+  teamLink?: string;
   teamRoster?: TeamRosterMember[];
   organizers?: Organizer[];
   bookings?: Booking[];
@@ -471,7 +519,8 @@ export interface RegisterState extends Bootstrap {
 /** What an /i/ or /j/ link shows before sign-in. */
 export interface LinkPreview {
   business: { name: string; logo?: string; brand?: string };
-  invite?: { name: string; owner: boolean; invitedBy?: string };
+  /** No name on the team's open link: whoever opens it joins as themselves. */
+  invite?: { name?: string; owner: boolean; invitedBy?: string };
   shift?: {
     startsAt: string;
     endsAt: string;

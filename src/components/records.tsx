@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Check, ChevronRight, Pencil, Search, Trash2, X } from "lucide-react";
 import { buzz, CategoryTabs, ConfirmSheet, EmptyState, errorText, Sheet } from "./ui";
 import { collapseOnExit, fadeOnExit } from "@/lib/exit";
@@ -129,6 +129,79 @@ const HOLD_MS = 450;
  * One thing in a list: what it is, a line about it, a value at the end and a chevron.
  * With `select`, holding the row starts Select mode, and in Select mode a tap picks it.
  */
+/**
+ * The press handlers of anything that can be picked in Select mode: holding it starts Select
+ * mode with itself picked, and while selecting a tap picks it instead of opening it.
+ */
+export function useSelectPress(select: RowSelect | undefined, onClick: () => void, disabled?: unknown) {
+  const hold = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
+  const selecting = Boolean(select?.on);
+  const cancelHold = () => {
+    if (hold.current) window.clearTimeout(hold.current.timer);
+  };
+  useEffect(() => cancelHold, []);
+  function startSelect() {
+    if (!select || select.on) return;
+    buzz.tick();
+    select.start();
+  }
+  return {
+    selecting,
+    props: {
+      "aria-pressed": selecting ? select!.picked : undefined,
+      onPointerDown: (e: ReactPointerEvent) => {
+        cancelHold();
+        hold.current = null;
+        if (!select || selecting || disabled || !e.isPrimary || e.button !== 0 || e.pointerType === "mouse") return;
+        const state = { x: e.clientX, y: e.clientY, fired: false, timer: 0 };
+        state.timer = window.setTimeout(() => {
+          state.fired = true;
+          startSelect();
+        }, HOLD_MS);
+        hold.current = state;
+      },
+      onPointerMove: (e: ReactPointerEvent) => {
+        const h = hold.current;
+        if (h && !h.fired && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) cancelHold();
+      },
+      onPointerUp: cancelHold,
+      onPointerCancel: cancelHold,
+      onContextMenu: (e: ReactMouseEvent) => {
+        // A held row (or a right-click) starts selecting instead of opening the phone's menu.
+        if (!select) return;
+        e.preventDefault();
+        cancelHold();
+        if (!hold.current?.fired) startSelect();
+        hold.current = { timer: 0, x: 0, y: 0, fired: true };
+      },
+      onClick: () => {
+        if (hold.current?.fired) {
+          hold.current = null;
+          return;
+        }
+        hold.current = null;
+        if (selecting) {
+          buzz.tap();
+          select!.toggle();
+        } else onClick();
+      },
+    },
+  };
+}
+
+/** The round tick a picked row shows in Select mode. */
+export function SelectTick({ on }: { on: boolean }) {
+  return (
+    <span className={"tick" + (on ? " on" : "")} aria-hidden="true">
+      <Check size={14} strokeWidth={3} />
+    </span>
+  );
+}
+
+/**
+ * One thing in a list: what it is, a line about it, a value at the end and a chevron.
+ * With `select`, holding the row starts Select mode, and in Select mode a tap picks it.
+ */
 export function RecordRow({
   lead,
   title,
@@ -146,59 +219,13 @@ export function RecordRow({
   disabled?: boolean | Reason;
   select?: RowSelect;
 }) {
-  const hold = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
-  const selecting = Boolean(select?.on);
-  const cancelHold = () => {
-    if (hold.current) window.clearTimeout(hold.current.timer);
-  };
-  useEffect(() => cancelHold, []);
-  function startSelect() {
-    if (!select || select.on) return;
-    buzz.tick();
-    select.start();
-  }
+  const press = useSelectPress(select, onClick, disabled);
   return (
     <button
-      className={"list-row record-row" + (selecting ? " selecting" : "")}
+      className={"list-row record-row" + (press.selecting ? " selecting" : "")}
       {...blocked(refusal(disabled))}
-      aria-pressed={selecting ? select!.picked : undefined}
       ref={collapseOnExit}
-      onPointerDown={(e) => {
-        cancelHold();
-        hold.current = null;
-        if (!select || selecting || disabled || !e.isPrimary || e.button !== 0 || e.pointerType === "mouse") return;
-        const state = { x: e.clientX, y: e.clientY, fired: false, timer: 0 };
-        state.timer = window.setTimeout(() => {
-          state.fired = true;
-          startSelect();
-        }, HOLD_MS);
-        hold.current = state;
-      }}
-      onPointerMove={(e) => {
-        const h = hold.current;
-        if (h && !h.fired && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) cancelHold();
-      }}
-      onPointerUp={cancelHold}
-      onPointerCancel={cancelHold}
-      onContextMenu={(e) => {
-        // A held row (or a right-click) starts selecting instead of opening the phone's menu.
-        if (!select) return;
-        e.preventDefault();
-        cancelHold();
-        if (!hold.current?.fired) startSelect();
-        hold.current = { timer: 0, x: 0, y: 0, fired: true };
-      }}
-      onClick={() => {
-        if (hold.current?.fired) {
-          hold.current = null;
-          return;
-        }
-        hold.current = null;
-        if (selecting) {
-          buzz.tap();
-          select!.toggle();
-        } else onClick();
-      }}
+      {...press.props}
     >
       {lead}
       <span className="grow stack">
@@ -206,13 +233,7 @@ export function RecordRow({
         {detail && <span className="label ellipsis">{detail}</span>}
       </span>
       {end !== undefined && <span className="record-end">{end}</span>}
-      {selecting ? (
-        <span className={"tick" + (select!.picked ? " on" : "")} aria-hidden="true">
-          <Check size={14} strokeWidth={3} />
-        </span>
-      ) : (
-        <ChevronRight size={18} className="chev" />
-      )}
+      {press.selecting ? <SelectTick on={select!.picked} /> : <ChevronRight size={18} className="chev" />}
     </button>
   );
 }
@@ -277,6 +298,9 @@ export function RecordSelectBar({
   onEdit,
   removeDetail,
   onRemove,
+  removeText = "Remove",
+  removeBlocked,
+  suggest,
 }: {
   select: RecordSelection;
   /** The keys of the rows on screen now, for Select all. */
@@ -287,6 +311,12 @@ export function RecordSelectBar({
   /** What removing the picked ones does, in a sentence. */
   removeDetail: (picked: string[]) => string;
   onRemove: (picked: string[]) => Promise<boolean>;
+  /** "Delete" where the list calls it that. */
+  removeText?: string;
+  /** Why the picked ones can't be removed, if they can't. */
+  removeBlocked?: Reason;
+  /** A quick way to pick more, like the rest of an event, under the count. */
+  suggest?: ReactNode;
 }) {
   const [confirming, setConfirming] = useState(false);
   const count = select.picked.length;
@@ -308,6 +338,7 @@ export function RecordSelectBar({
             {all ? "Clear" : "Select all"}
           </button>
         </div>
+        {suggest}
         <div className={onEdit ? "grid-2" : "stack"}>
           {onEdit && (
             <button type="button" className="btn" aria-label={"Edit " + what} {...blocked(!count && `Tap ${nouns} to select them first.`)} onClick={onEdit}>
@@ -317,19 +348,19 @@ export function RecordSelectBar({
           <button
             type="button"
             className={onEdit ? "btn secondary danger-text" : "btn block"}
-            aria-label={"Remove " + what}
-            {...blocked(!count && `Tap ${nouns} to select them first.`)}
+            aria-label={removeText + " " + what}
+            {...blocked(count ? removeBlocked : `Tap ${nouns} to select them first.`)}
             onClick={() => setConfirming(true)}
           >
-            <Trash2 size={16} /> Remove
+            <Trash2 size={16} /> {removeText}
           </button>
         </div>
       </div>
       {confirming && (
         <ConfirmSheet
-          title={"Remove " + what + "?"}
+          title={removeText + " " + what + "?"}
           detail={removeDetail(select.picked)}
-          confirmLabel="Remove"
+          confirmLabel={removeText}
           onClose={() => setConfirming(false)}
           onConfirm={async () => {
             const done = await onRemove(select.picked);

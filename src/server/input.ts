@@ -11,6 +11,24 @@ import { ensure } from "./errors";
 const key = z.string().trim().min(1).max(128);
 const name = z.string().trim().min(1).max(120);
 const pin = z.string().regex(/^\d{4,8}$/, "Use a 4 to 8 digit owner PIN.");
+const detailText = (max: number) => z.string().trim().max(max).optional();
+const idPhoto = z.string().max(512).regex(/^\/api\/proofs\/[0-9a-f-]{36}$/).optional();
+const staffDetails = z.object({
+  birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  email: z.email().max(200).optional(),
+  phone: detailText(30),
+  address: z.object({
+    name: z.string().trim().min(1).max(160),
+    address: z.string().trim().max(240).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lon: z.number().min(-180).max(180).optional(),
+  }).optional(),
+  emergencyName: detailText(120),
+  emergencyRelationship: detailText(60),
+  emergencyPhone: detailText(30),
+  validId: idPhoto,
+  healthId: idPhoto,
+}).strict();
 const amount = z.number().int().min(0).max(2147483647);
 const sku = z.string().trim().min(1).max(64).optional();
 const notes = z.string().trim().max(400).optional();
@@ -84,7 +102,9 @@ const sale = z.object({
   // A hint for pre-versioned clients to find an existing menu revision.
   subtotal: amount.optional(),
   tender: key,
-  // Only the discount's id is trusted. Its amount is recomputed from the shift.
+  // Only each discount's id is trusted. Amounts are recomputed from the shift.
+  discounts: z.array(z.object({ id: key })).min(1).max(20).optional(),
+  // Sent by phones from before discounts could stack.
   discount: z.object({ id: key }).optional(),
   received: amount,
   // Only each method and its amount are trusted. Names come from the shift's methods.
@@ -98,7 +118,7 @@ const expense = z.object({
   createdAt: z.iso.datetime({ offset: true }),
   label: z.string().trim().min(1).max(80),
   amount: amount.min(1),
-  source: z.enum(["till", "pocket"]),
+  source: z.enum(["till", "pocket", "other"]),
   deduction: z.object({
     id: key,
     name: z.string().trim().min(1).max(100),
@@ -109,8 +129,10 @@ const expense = z.object({
 const event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stockCount"), id: z.uuid(), shiftId: z.uuid(), at: z.iso.datetime({ offset: true }),
     item: z.object({ id: key, name: z.string().trim().min(1).max(120), unit: z.string().trim().min(1).max(32) }),
-    amount: z.number().min(0).max(1000000), addition: z.boolean(), previous: z.number().finite().nullable(),
-  }),
+    // An addition below zero takes stock out, like spoiled or given-away items.
+    amount: z.number().min(-1000000).max(1000000), addition: z.boolean(), previous: z.number().finite().nullable(),
+    by: z.string().trim().max(80).optional(),
+  }).refine((event) => event.addition || event.amount >= 0, { message: "Enter a stock count from 0 to 1,000,000." }),
   z.object({ type: z.literal("reversal"), id: z.uuid(), shiftId: z.uuid(), targetId: z.uuid(),
     at: z.iso.datetime({ offset: true }), reason: z.string().trim().min(1).max(500),
     approval: z.string().regex(/^[A-Za-z0-9+/]{342}==$/),
@@ -291,6 +313,12 @@ export const planCommand = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("deleteBooking"), bookingId: z.uuid(), pin: ownerPin }),
   z.object({
+    action: z.literal("editBookings"),
+    bookings: z.array(booking).min(1).max(120),
+    pin: ownerPin,
+  }),
+  z.object({ action: z.literal("deleteBookings"), bookingIds: z.array(z.uuid()).min(1).max(120), pin: ownerPin }),
+  z.object({
     action: z.literal("assign"),
     bookingId: z.uuid(),
     memberId: z.uuid(),
@@ -318,6 +346,8 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("bootstrap") }),
   z.object({ action: z.literal("deleteBusiness"), businessId: z.uuid(), pin }),
   z.object({ action: z.literal("completeOnboarding") }),
+  z.object({ action: z.literal("teamLink"), on: z.boolean(), pin }),
+  z.object({ action: z.literal("transferOwnership"), memberId: z.uuid(), pin }),
   z.object({
     action: z.literal("adjustTill"), deviceId: key, shiftId: z.uuid(), requestId: z.uuid(),
     change: z.discriminatedUnion("kind", [
@@ -393,6 +423,7 @@ const command = z.discriminatedUnion("action", [
     memberId: z.uuid().optional(),
     name: name.optional(),
     photo: z.string().max(512).regex(/^\/api\/images\/[0-9a-f-]{36}$/).nullable().optional(),
+    details: staffDetails.optional(),
     pin: pin.optional(),
   }),
   z.object({
@@ -414,6 +445,14 @@ const command = z.discriminatedUnion("action", [
     pin,
   }),
   z.object({
+    action: z.literal("fixExpense"),
+    deviceId: key,
+    shiftId: z.uuid(),
+    expenseId: z.uuid(),
+    changes: expense.pick({ label: true, amount: true, source: true, deduction: true }).optional(),
+    pin,
+  }),
+  z.object({
     action: z.literal("reopen"),
     deviceId: key,
     shiftId: z.uuid(),
@@ -421,20 +460,18 @@ const command = z.discriminatedUnion("action", [
     pin,
   }),
   z.object({
-    action: z.literal("editExpense"),
-    shiftId: z.uuid(),
-    expenseId: z.uuid(),
-    changes: expense.pick({ label: true, amount: true, source: true, deduction: true }),
-  }),
-  z.object({ action: z.literal("unexpense"), shiftId: z.uuid(), expenseId: z.uuid() }),
-  z.object({
     action: z.literal("close"),
     deviceId: key,
     shiftId: z.uuid(),
     countedCash: amount,
     closingCount: cashCount.optional(),
     closingPhotos: z.array(z.string().regex(/^\/api\/proofs\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/)).max(MAX_BOOTH_PHOTOS).optional(),
-    closingNeeds: z.array(z.object({ stockId: key, amount: z.number().positive().max(1_000_000).optional() })).max(MAX_CLOSING_NEEDS).optional(),
+    closingNeeds: z.array(z.object({
+      stockId: key,
+      amount: z.number().positive().max(1_000_000).optional(),
+      name: z.string().trim().min(1).max(60).optional(),
+      unit: z.string().trim().min(1).max(16).optional(),
+    })).max(MAX_CLOSING_NEEDS).optional(),
     closingStock: counts.optional(),
     pin,
   }),

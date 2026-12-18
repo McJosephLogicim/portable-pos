@@ -107,6 +107,16 @@ for (const width of [390, 1280]) test(`${width}px: low and out-of-stock items ap
   await picker.getByRole("button", { name: /^Milk pitcher / }).click();
   await picker.getByRole("button", { name: "Done · 1 selected", exact: true }).click();
   await expect(picker).toBeHidden();
+  await needed.getByRole("button", { name: "Add", exact: true }).click();
+  await picker.getByRole("searchbox").fill("Ice tongs");
+  await picker.getByRole("button", { name: /^Add “Ice tongs”/ }).click();
+  const equipment = page.getByRole("dialog", { name: "New equipment", exact: true });
+  await expect(equipment.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Ice tongs");
+  await equipment.getByRole("button", { name: "Add to needed list", exact: true }).click();
+  await expect(equipment).toBeHidden();
+  await expect(needed.getByText("Ice tongs", { exact: true })).toBeVisible();
+  await expect(needed.getByText("Milk pitcher", { exact: true })).toBeVisible();
+  await expect(needed.getByText("Equipment · Needed", { exact: true })).toHaveCount(2);
   await expect(page.locator(".exit-ghost")).toHaveCount(0);
   await needed.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("closing-needed-items.png") });
@@ -133,7 +143,8 @@ for (const width of [390, 1280]) test(`${width}px: low and out-of-stock items ap
   const saved = page.getByRole("region", { name: "Needed for next shift", exact: true });
   await expect(saved.getByText("Low stock", { exact: true })).toHaveCount(2);
   await expect(saved.getByText("Out of stock", { exact: true })).toBeVisible();
-  await expect(saved.getByText("Needed", { exact: true })).toBeVisible();
+  await expect(saved.getByText("Needed", { exact: true })).toHaveCount(2);
+  await expect(saved.getByText("Ice tongs", { exact: true })).toBeVisible();
   await expect(saved.getByText("Milk pitcher", { exact: true })).toBeVisible();
 });
 

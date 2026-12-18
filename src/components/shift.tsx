@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type CSSProperties } from "react";
 import { CalendarDays, Check, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, FileText, Wallet } from "lucide-react";
-import type { Booking, ClosingNeed, ExpenseInput, RegisterState, Shift } from "@/lib/types";
+import type { Booking, ClosingNeed, ClosingNeedInput, ExpenseInput, RegisterState, Shift } from "@/lib/types";
 import { lastClosedShift, openingStockModel, rentExpenseProblem, shiftTotals, stockLeft, stockReplay } from "@/lib/domain";
 import type { Closing, Opening } from "@/lib/demo";
 import { shiftStock, unitText } from "@/lib/stock";
 import { itemPhotos } from "@/lib/item-photos";
-import { ItemPreview } from "./item-preview";
+import { PhotoRow } from "./item-preview";
 import { BoothPhotos } from "./booth-photos";
 import { ClosingNeeds } from "./closing-needs";
 import { checkClosingNeeds, closingNeedsForShift } from "@/lib/closing-needs";
@@ -15,13 +15,16 @@ import { shiftCurrency } from "./receipt";
 import { JoinTillSheet, ShiftDetailsSheet, TillShiftsSheet, type ScheduleProps } from "./schedule";
 import { DrawerDifference, ShiftList } from "./shift-list";
 import { TillCountEditor } from "./till-count-editor";
+import { TillItemSheet, tillItemKind } from "./till-item-sheet";
+import type { EditorProps } from "./settings";
 import { CashCounter, type CashValue } from "./cash-count";
 import { ReportSheet } from "./report";
 import { Popo } from "./popo";
 import { ExpensesSection, expenseTeammates } from "./expenses";
 import { countedOnly, countOf, OptionalStockCount } from "./stock-count";
 import { ShiftStrip } from "./sell";
-import { ByPayment, ItemsSold, shiftReceipts } from "./insights";
+import { ByPayment, ItemsSold, SalesSheet, shiftReceipts } from "./insights";
+import { SalesFigure } from "./booking-sales";
 import { AddButton } from "./add-menu";
 import { shiftKey } from "@/lib/sales-filter";
 import { isOnShift, OPEN_EARLY, startProblem, upcomingBookings } from "@/lib/team";
@@ -37,6 +40,7 @@ import {
   centerOf,
   EmptyRow,
   EmptyState,
+  Explain,
   progressStyle,
   useCelebrate,
   useCountUp,
@@ -227,7 +231,8 @@ function OpenShift({
   const [confirmJoin, setConfirmJoin] = useState(false);
   const [openingPhotos, setOpeningPhotos] = useState<string[]>([]);
   const [photosBusy, setPhotosBusy] = useState(false);
-  const { items: tracked, limits, carried } = openingStockModel(state.menu, business.settings.stockItems, lastClosedShift(state.shifts));
+  const previous = lastClosedShift(state.shifts, state.bookings, booking);
+  const { items: tracked, limits, carried } = openingStockModel(state.menu, business.settings.stockItems, previous);
   const checklist = business.settings.checklist ?? [];
   const saved = Object.fromEntries(tracked.flatMap((i) => (i.onHand === undefined ? [] : [[i.id, i.onHand]])));
   const defaults = Object.fromEntries(Object.entries(carried).map(([id, amount]) => [id, String(amount)]));
@@ -286,8 +291,8 @@ function OpenShift({
       {tracked.length > 0 && (
         <OptionalStockCount
           title="Opening stock"
-          note={Object.keys(carried).length ? "Closing counts from the last shift are ready to use. Update any quantities that changed." : undefined}
-          help="Use the last shift’s closing counts or enter updated quantities. Other stock and prep items can start from their saved amounts. Menu items set to Count it need a count."
+          note={Object.keys(carried).length ? "Closing counts from the last shift of this organizer and event are ready to use. Update any quantities that changed." : undefined}
+          help="Use the closing counts from the last shift of the same organizer and event, or enter updated quantities. Other stock and prep items can start from their saved amounts. Menu items set to Count it need a count."
           items={tracked}
           photos={itemPhotos(state.menu)}
           required={limits}
@@ -422,7 +427,7 @@ export function CloseSheet({
   const [counting, setCounting] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [closingPhotos, setClosingPhotos] = useState<string[]>([]);
-  const [needed, setNeeded] = useState<string[]>([]);
+  const [needed, setNeeded] = useState<ClosingNeedInput[]>([]);
   const [photosBusy, setPhotosBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -433,8 +438,8 @@ export function CloseSheet({
   const counted = cash.amount;
   const closingStock = countedOnly(tracked.filter((i) => counting || limits.has(i.id)), counts);
   const uncounted = tracked.filter((i) => limits.has(i.id) && countOf(counts[i.id]) === undefined).length;
-  const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? []);
-  const closingNeeds = needed.map((stockId) => ({ stockId }));
+  const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? [], state.bookings?.find((b) => b.id === shift.bookingId));
+  const closingNeeds = needed;
   let needsProblem = "";
   let neededItems: ClosingNeed[] = [];
   try {
@@ -540,14 +545,15 @@ export function ShiftScreen({
   onBack,
   openingId,
   sellLabel,
+  editor,
   ...scheduleProps
 }: ScheduleProps & {
   onOpen: (opening: Opening) => Promise<void>;
   onJoin?: (shiftId: string) => Promise<void>;
   onClose: (closing: CloseInput, pin: string) => Promise<void>;
   onExpense: (input: ExpenseInput) => Promise<void>;
-  onEditExpense: NonNullable<ScheduleProps["onEditExpense"]>;
-  onUnexpense: NonNullable<ScheduleProps["onUnexpense"]>;
+  onEditExpense: (id: string, input: ExpenseInput) => Promise<void>;
+  onUnexpense: (id: string) => Promise<void>;
   onSell: () => void;
   onGoMenu?: () => void;
   onSchedule: () => void;
@@ -556,7 +562,7 @@ export function ShiftScreen({
   openingId?: string;
   sellLabel: string;
 }) {
-  const schedule = { ...scheduleProps, onEditExpense, onUnexpense };
+  const schedule = { ...scheduleProps, onEditExpense, onUnexpense, editor };
   const { state, onSales } = schedule;
   const [closing, setClosing] = useState<string | null>(null);
   const [bookingId, setBookingId] = useState<string | null>(null);
@@ -567,6 +573,8 @@ export function ShiftScreen({
   const [linking, setLinking] = useState<string | null>(null);
   const [editingCount, setEditingCount] = useState<{ shiftId: string; kind: "stock" | "float"; stockId?: string } | null>(null);
   const [allStock, setAllStock] = useState(false);
+  const [itemSheet, setItemSheet] = useState<string | null>(null);
+  const [showSales, setShowSales] = useState(false);
   const business = state.business!;
   const shift = state.shift && !state.shift.closedAt ? state.shift : null;
   const activeBooking = state.bookings?.find((b) => b.id === shift?.bookingId);
@@ -593,14 +601,8 @@ export function ShiftScreen({
     currency,
     disabled: Boolean(state.closingShiftId),
     onExpense,
-    onEditExpense: async (id: string, input: ExpenseInput) => {
-      if (!shift) throw new Error("Open the till first.");
-      await onEditExpense(shift.id, id, input);
-    },
-    onUnexpense: async (id: string) => {
-      if (!shift) throw new Error("Open the till first.");
-      await onUnexpense(shift.id, id);
-    },
+    onEditExpense,
+    onUnexpense,
   };
   const countBlocked = state.closingShiftId ? "This till is closing." : false;
   const needsShift = "Link this till to a shift before closing.";
@@ -643,38 +645,52 @@ export function ShiftScreen({
       )}
       {shift && totals ? (
         <>
-          <h1 className="headline">
-            <Money value={total} currency={currency} />{" "}
-            <span className="g">
-              sold since {time.format(new Date(shift.openedAt))}.
-            </span>
-          </h1>
-          <div className={`hero ${styles.tillDrawer}`}>
+          <div className={styles.tillDrawerWrap}>
+          <div className={`hero ${styles.tillDrawer}`} style={{ "--chars": formatMoney(totals.total, currency).length } as CSSProperties}>
             <div className={`stack gap-10 ${styles.tillDrawerTotal}`}>
-              <span className="hero-label">Expected in the drawer</span>
-              <Money value={totals.expectedCash} sign={totals.expectedCash < 0} currency={currency} className="big-num" />
-              <span className="hero-label">
-                {formatMoney(shift.openingCash, currency)} float + {formatMoney(totals.cash, currency)} cash sales
-                {totals.cashExpenses ? ` − ${formatMoney(totals.cashExpenses, currency)} expenses` : ""}
-              </span>
-              <button type="button" className={styles.editFloat} aria-haspopup="dialog" {...blocked(countBlocked)}
-                onClick={() => setEditingCount({ kind: "float", shiftId: shift.id })}>Edit cash float</button>
+              <h1 className="hero-label">Total sales</h1>
+              <SalesFigure value={total} currency={currency} className="big-num" inline onOpen={() => setShowSales(true)} />
+              <span className="hero-label">Since {time.format(new Date(shift.openedAt))}</span>
             </div>
             <Popo key={shift.id} motion="curiousPeek" size={212} className={styles.drawerMascot} />
           </div>
+          </div>
+          <section className={`card card-pad ${styles.cashOnHand}`} aria-label="Cash on hand">
+            <span className="label title-help">
+              Cash on hand
+              <Explain title="Cash on hand">
+                The cash that should be in the drawer right now: the float you started with, plus cash
+                sales, minus expenses paid from the till. GCash and other payments count toward Total
+                sales but not here.
+              </Explain>
+            </span>
+            <button type="button" className={styles.editFloat} aria-haspopup="dialog" {...blocked(countBlocked)}
+              onClick={() => setEditingCount({ kind: "float", shiftId: shift.id })}>Edit cash float</button>
+            <Money value={totals.expectedCash} sign={totals.expectedCash < 0} currency={currency} className="tile-num" />
+            <span className="micro">
+              {formatMoney(shift.openingCash, currency)} float + {formatMoney(totals.cash, currency)} cash sales
+              {totals.cashExpenses ? ` − ${formatMoney(totals.cashExpenses, currency)} expenses` : ""}
+            </span>
+          </section>
           {!state.closingShiftId && (
             <button className="btn block" onClick={onSell}>{sellLabel}</button>
           )}
           <div className="grid-2">
-            <div className="tile">
-              <span className="label">Sales</span>
+            <button type="button" className={`tile ${styles.tileButton}`} aria-haspopup="dialog" onClick={() => {
+              buzz.tap();
+              setShowSales(true);
+            }}>
+              <span className="between gap-6">
+                <span className="label">Sales</span>
+                <ChevronRight size={16} className="chev" aria-hidden />
+              </span>
               <span className="num" style={{ fontSize: 28 }}>
                 {totals.count}
               </span>
               <span className="micro">
                 {totals.reversed ? `${totals.reversed} reversed` : "None reversed"}
               </span>
-            </div>
+            </button>
             <div className="tile">
               <span className="label">Discounts given</span>
               <Money value={totals.discounts} currency={currency} className="tile-num" />
@@ -701,9 +717,9 @@ export function ShiftScreen({
                 const opened = replay!.start[id];
                 const out = left <= 0 || replay!.short.has(id);
                 return (
-                  <button type="button" className="list-row" key={id} aria-haspopup="dialog" {...blocked(countBlocked)}
-                    onClick={() => setEditingCount({ kind: "stock", shiftId: shift.id, stockId: id })}>
-                    <ItemPreview name={name} image={stockPhotos.get(id)} />
+                  <PhotoRow key={id} name={name} image={stockPhotos.get(id)} aria-haspopup="dialog" {...blocked(countBlocked)}
+                    onPhoto={editor && tillItemKind(editor, id) ? () => setItemSheet(id) : undefined}
+                    onClick={() => { buzz.tap(); setEditingCount({ kind: "stock", shiftId: shift.id, stockId: id }); }}>
                     <span className="grow stack">
                       <span className="ellipsis">{name}</span>
                       <span className="meter" aria-hidden="true">
@@ -714,7 +730,7 @@ export function ShiftScreen({
                       {out ? "Ran out" : `${unitText(left, item?.unit ?? "piece")} left`}
                     </span>
                     <ChevronRight size={16} className="chev" aria-hidden />
-                  </button>
+                  </PhotoRow>
                 );
               })}
               {remainingStock.length > 5 && (
@@ -729,10 +745,26 @@ export function ShiftScreen({
             <TillCountEditor
               key={shift.id + editingCount.kind} kind={editingCount.kind} stockId={editingCount.stockId} shift={shift} state={state} currency={currency}
               onClose={() => setEditingCount(null)}
+              onSales={(productIds) => onSales({ filter: { shift: [shiftKey(shift)], item: productIds } })}
               onSave={async (change, requestId) => {
                 await schedule.onAction({ action: "adjustTill", shiftId: shift.id, change, requestId });
                 schedule.onSaved(change.kind === "float" ? "Cash float updated" : "Stock updated");
               }}
+            />
+          )}
+          {editor && itemSheet && (
+            <TillItemSheet key={itemSheet} editor={editor} stockId={itemSheet} onClose={() => setItemSheet(null)} />
+          )}
+          {showSales && (
+            <SalesSheet
+              state={state}
+              title="Sales"
+              amount={totals.total}
+              summary={`${totals.count} ${totals.count === 1 ? "sale" : "sales"} at this till`}
+              sales={shiftReceipts(state, [shift.id])}
+              currency={currency}
+              onClose={() => setShowSales(false)}
+              onSales={totals.count ? () => onSales({ filter: { shift: [shiftKey(shift)] } }) : undefined}
             />
           )}
           <ItemsSold
@@ -741,10 +773,11 @@ export function ShiftScreen({
             menu={shift.menu}
             currency={currency}
             title="this till"
+            editor={editor}
             onSales={(productId) => onSales({ filter: { shift: [shiftKey(shift)], item: [productId] } })}
           />
           <ByPayment
-            key={shift.id}
+            key={"payments-" + shift.id}
             state={state}
             methods={totals.methods}
             receipts={shiftReceipts(state, [shift.id])}

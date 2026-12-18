@@ -20,6 +20,7 @@ import {
   priceOrder,
   paymentNames,
   proofsNeeded,
+  saleDiscounts,
   salePayments,
   saveMenuItem,
   type SplitInput,
@@ -35,6 +36,7 @@ import { MultiSelect } from "./multi-select";
 import { blobToDataUrl, compressEvidencePhoto } from "@/lib/photo";
 import { currencyDigits, isSimpleMode } from "@/lib/settings";
 import { ReceiptSheet, receiptNumber } from "./receipt";
+import { SalesSheet } from "./insights";
 import { Popo } from "./popo";
 import { ConfirmSaleSlider, saleSlideSound } from "./confirm-sale-slider";
 import { collapseOnExit, fadeOnExit } from "@/lib/exit";
@@ -367,7 +369,7 @@ function OptionAvailability({
 
 type Done = { sale: Sale; shiftNumber: number };
 
-/** A photo taken at checkout. It stays on the phone until the sale syncs. */
+/** A photo added at checkout, from the camera or the gallery. It stays on the phone until the sale syncs. */
 function ProofShot({
   label,
   hint,
@@ -389,7 +391,7 @@ function ProofShot({
       <button
         type="button"
         className="proof-slot"
-        aria-label={(value ? "Retake " : "Take ") + label}
+        aria-label={(value ? "Change " : "Add ") + label}
         aria-busy={busy}
         disabled={busy}
         onClick={() => {
@@ -405,7 +407,7 @@ function ProofShot({
           {required && !value ? <span className="proof-tag">Needed</span> : null}
         </span>
         <span className="label" role="status">
-          {error || (busy ? "Preparing photo…" : value ? "Photo ready. Tap to retake." : hint)}
+          {error || (busy ? "Preparing photo…" : value ? "Photo ready. Tap to change." : hint)}
         </span>
       </span>
       {value && (
@@ -460,7 +462,7 @@ function Checkout({
   practice?: boolean;
   onQuantity: (index: number, value: number) => Promise<void>;
   onClear: () => void;
-  onPay: (tender: Tender, received: number, discountId?: string, proofs?: string[], parts?: SplitInput[]) => Promise<Sale | null>;
+  onPay: (tender: Tender, received: number, discountIds?: string[], proofs?: string[], parts?: SplitInput[]) => Promise<Sale | null>;
   onClose: () => void;
   onReceipt: (sale: Sale) => void;
 }) {
@@ -470,7 +472,8 @@ function Checkout({
   const methods = shift.settings.payments.filter((p) => p.on);
   const discounts = shift.settings.discounts.filter((d) => d.on);
   const [method, setMethod] = useState(methods[0]?.id ?? "");
-  const [discountId, setDiscountId] = useState<string | undefined>();
+  /** Picked discounts, in the shift's discount order. They stack. */
+  const [discountIds, setDiscountIds] = useState<string[]>([]);
   const [cash, setCash] = useState("");
   /** Earlier parts of a split payment, each with its payment photo if one was taken. */
   const [parts, setParts] = useState<(SplitInput & { photo?: string })[]>([]);
@@ -514,24 +517,29 @@ function Checkout({
     target?.focus({ preventScroll: true });
   }, [stage]);
   const reviewedLines = saved?.sale.lines ?? lines;
-  const order = saved?.sale ?? (lines.length ? priceOrder(shift, lines, discountId) : null);
+  const order = saved?.sale ?? (lines.length ? priceOrder(shift, lines, discountIds) : null);
   const total = order?.total ?? 0;
+  const taken = order ? saleDiscounts(order) : [];
+  const takenNames = taken.map((d) => d.name).join(" + ");
   const [payPhoto, setPayPhoto] = useState<string>();
-  const [idPhoto, setIdPhoto] = useState<string>();
-  const discount = discounts.find((d) => d.id === discountId);
+  /** ID photos by discount id. */
+  const [idPhotos, setIdPhotos] = useState<Record<string, string>>({});
+  const picked = discounts.filter((d) => discountIds.includes(d.id));
+  const needsId = picked.filter((d) => d.proof);
   const nonCash = Boolean(chosen && chosen.kind !== "cash");
   const split = parts.length > 0;
   const paidSoFar = parts.reduce((sum, part) => sum + part.amount, 0);
   /** What the chosen method still has to cover. */
   const due = total - paidSoFar;
   const overpaid = split && due <= 0;
-  const proofs = [...parts.map((p) => p.photo), nonCash ? payPhoto : undefined, discount?.proof ? idPhoto : undefined].filter(
+  const proofs = [...parts.map((p) => p.photo), nonCash ? payPhoto : undefined, ...needsId.map((d) => idPhotos[d.id])].filter(
     (p): p is string => Boolean(p),
   );
-  const missing = chosen ? proofsNeeded(shift, chosen.id, discountId, parts) > proofs.length : false;
-  const missingText = discount?.proof && !idPhoto
-    ? `Take a photo of the ${discount.name} ID first.`
-    : `Take a photo of the ${chosen?.name ?? ""} payment first.`;
+  const missing = chosen ? proofsNeeded(shift, chosen.id, discountIds, parts) > proofs.length : false;
+  const missingId = needsId.find((d) => !idPhotos[d.id]);
+  const missingText = missingId
+    ? `Add a photo of the ${missingId.name} ID first.`
+    : `Add a photo of the ${chosen?.name ?? ""} payment first.`;
   const canPay = !busy && !blocked && lines.length > 0 && !missing;
   // Why Charge can't go ahead, said when the button is tapped anyway.
   const payRefusal = blocked
@@ -564,7 +572,7 @@ function Checkout({
     : !partTyped ? `Enter how much was paid in ${chosen.name}.`
     : partTyped >= due ? `That covers the rest. Take it as ${chosen.name} below.`
     : parts.length >= 7 ? "Split the payment into 8 parts at most."
-    : chosen.proof && !payPhoto ? `Take a photo of the ${chosen.name} payment first.`
+    : chosen.proof && !payPhoto ? `Add a photo of the ${chosen.name} payment first.`
     : false;
 
   function addPart() {
@@ -608,7 +616,7 @@ function Checkout({
     if (!chosen || !canPay || overpaid || saved || received < due) return;
     setError("");
     try {
-      const sale = await onPay(chosen.id, received, discountId, proofs, split ? parts.map(({ tender, amount }) => ({ tender, amount })) : undefined);
+      const sale = await onPay(chosen.id, received, discountIds, proofs, split ? parts.map(({ tender, amount }) => ({ tender, amount })) : undefined);
       if (sale) {
         buzz.success();
         if (slideSound) saleSlideSound("saved");
@@ -749,7 +757,7 @@ function Checkout({
             <div className="list-row">
               <span className="grow">
                 Total
-                {order?.discount && <span className="label"> · {order.discount.name}</span>}
+                {takenNames && <span className="label"> · {takenNames}</span>}
               </span>
               <Money value={total} currency={currency} />
             </div>
@@ -844,12 +852,12 @@ function Checkout({
             <span className="label">
               {formatMoney(paidSoFar, currency)} paid of {formatMoney(total, currency)}
             </span>
-          ) : order?.discount && (
+          ) : order && taken.length > 0 && (
             <span className="label">
               <span className="struck">
                 {formatMoney(order.subtotal, currency)}
               </span>{" "}
-              − {formatMoney(order.discount.amount, currency)}
+              − {formatMoney(order.subtotal - order.total, currency)}
             </span>
           )}
         </span>
@@ -859,29 +867,36 @@ function Checkout({
       {discounts.length > 0 && (
         <details className={styles.discount} ref={discountDetails}>
           <summary>
-            {discount ? `Discount · ${discount.name}` : "Discount"}
+            <span className="ellipsis">
+              {picked.length ? `${picked.length > 1 ? "Discounts" : "Discount"} · ${picked.map((d) => d.name).join(" + ")}` : "Discount"}
+            </span>
             <ChevronDown size={16} aria-hidden="true" />
           </summary>
-          <div className={`chips ${styles.discountChoices}`} ref={discountChoices} role="group" aria-label="Discount">
+          <div className={`chips ${styles.discountChoices}`} ref={discountChoices} role="group" aria-label="Discounts">
             <button
               type="button"
-              aria-pressed={!discountId}
+              aria-pressed={!picked.length}
               disabled={busy}
               onClick={() => {
-                setDiscountId(undefined);
+                setDiscountIds([]);
+                setIdPhotos({});
                 setError("");
               }}
             >
               No discount
             </button>
-            {discounts.map((d) => (
+            {discounts.map((d) => {
+              const on = discountIds.includes(d.id);
+              return (
               <button
                 key={d.id}
                 type="button"
-                aria-pressed={discountId === d.id}
+                aria-pressed={on}
                 disabled={busy}
+                {...blockedBy(!on && order && lines.length > 0 && order.total === 0 && "The total is already zero.")}
                 onClick={() => {
-                  setDiscountId(d.id);
+                  setDiscountIds((previous) => discounts.map((x) => x.id).filter((id) => id === d.id ? !on : previous.includes(id)));
+                  if (on) setIdPhotos(({ [d.id]: _, ...rest }) => rest);
                   setError("");
                 }}
               >
@@ -890,7 +905,8 @@ function Checkout({
                   ? d.value + "%"
                   : formatMoney(d.value, currency)}
               </button>
-            ))}
+              );
+            })}
           </div>
         </details>
       )}
@@ -972,17 +988,18 @@ function Checkout({
           </div>
         </details>
       )}
-      {(discount?.proof || nonCash) && (
+      {(needsId.length > 0 || nonCash) && (
         <div className="card card-list proofs">
-          {discount?.proof && (
+          {needsId.map((d) => (
             <ProofShot
-              label={discount.name + " ID"}
+              key={d.id}
+              label={d.name + " ID"}
               hint="Photo of the ID, kept with the receipt."
               required
-              value={idPhoto}
-              onChange={setIdPhoto}
+              value={idPhotos[d.id]}
+              onChange={(photo) => setIdPhotos(({ [d.id]: _, ...rest }) => (photo ? { ...rest, [d.id]: photo } : rest))}
             />
-          )}
+          ))}
           {nonCash && chosen && (
             <ProofShot
               label={chosen.name + " payment"}
@@ -1055,7 +1072,7 @@ export interface SellProps {
   onCheckout: (
     tender: Tender,
     received: number,
-    discountId?: string,
+    discountIds?: string[],
     proofs?: string[],
     parts?: SplitInput[],
   ) => Promise<Sale>;
@@ -1147,6 +1164,7 @@ export function SellScreen({
   const [marking, setMarking] = useState(false);
   const [picked, setPicked] = useState<Product | null>(null);
   const [charging, setCharging] = useState(false);
+  const [showSales, setShowSales] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   /** The sale just went through: keep the sheet up for its change and receipt though the cart is empty. */
   const [paid, setPaid] = useState(false);
@@ -1191,11 +1209,13 @@ export function SellScreen({
     [l.productId, ...l.optionIds].some((id) => state.soldOut.includes(id)),
   );
   const q = query.trim().toLocaleLowerCase();
-  const items = menu.filter(
-    (i) =>
-      (!activeCategory || i.category.trim() === activeCategory) &&
-      (!q || (i.name + " " + i.category).toLocaleLowerCase().includes(q)),
-  );
+  const items = menu
+    .filter(
+      (i) =>
+        (!activeCategory || i.category.trim() === activeCategory) &&
+        (!q || (i.name + " " + i.category).toLocaleLowerCase().includes(q)),
+    )
+    .sort((a, b) => a.name.trim().localeCompare(b.name.trim(), undefined, { sensitivity: "base", numeric: true }));
   const shiftSales = state.sales.filter(
     (s) => s.shiftId === shift.id && !s.reversedAt,
   );
@@ -1283,14 +1303,18 @@ export function SellScreen({
             {preview ? (
               <p className="label">Try taking an order. Test sales aren’t saved.</p>
             ) : (
-              <span className="label row gap-6">
+              <button type="button" className={`label row gap-6 ${styles.salesCount}`} aria-haspopup="dialog" onClick={() => {
+                buzz.tap();
+                setShowSales(true);
+              }}>
                 {!online ? <CloudOff size={13} strokeWidth={2} className="sync-mark" aria-hidden="true" />
                   : status !== "Online" && <span className="dot" />}
                 <span className="ellipsis">
                   {shiftSales.length === 1 ? "1 sale" : shiftSales.length + " sales"}
                   {status !== "Online" ? " · " + status : ""}
                 </span>
-              </span>
+                <ChevronRight size={13} className="chev" aria-hidden />
+              </button>
             )}
           </div>
           {menu.length > 8 && (
@@ -1482,6 +1506,17 @@ export function SellScreen({
           <span style={{ width: 8 }} />
         </button>
       )}
+      {showSales && (
+        <SalesSheet
+          state={state}
+          title="Sales"
+          amount={shiftSales.reduce((sum, sale) => sum + sale.total, 0)}
+          summary={`${shiftSales.length} ${shiftSales.length === 1 ? "sale" : "sales"} at this till`}
+          sales={[...shiftSales].sort((a, b) => b.createdAt.localeCompare(a.createdAt))}
+          currency={currency}
+          onClose={() => setShowSales(false)}
+        />
+      )}
       {picked &&
         (marking ? (
           <OptionAvailability
@@ -1512,12 +1547,12 @@ export function SellScreen({
           blocked={blocked}
           onQuantity={(index, value) => setQuantity(index, value, false)}
           onClear={() => setConfirmClear(true)}
-          onPay={async (tender, received, discountId, proofs, parts) => {
+          onPay={async (tender, received, discountIds, proofs, parts) => {
             if (lock.current || pending) return null;
             lock.current = true;
             setWorking(true);
             try {
-              const sale = await onCheckout(tender, received, discountId, proofs, parts);
+              const sale = await onCheckout(tender, received, discountIds, proofs, parts);
               setPaid(true);
               return sale;
             } finally {
@@ -1629,10 +1664,10 @@ export function MenuPreview({ state, onEditMenu }: { state: RegisterState; onEdi
       online
       pending={false}
       onCart={async (next) => setCart(next)}
-      onCheckout={async (tender, received, discountId, _proofs, parts) => {
+      onCheckout={async (tender, received, discountIds, _proofs, parts) => {
         const sale = makeSale({
           id: crypto.randomUUID(), shift, sequence: sales.length + 1, cart,
-          soldOut: [], tender, received, discountId, parts, createdAt: new Date().toISOString(),
+          soldOut: [], tender, received, discountIds, parts, createdAt: new Date().toISOString(),
         });
         setSales((previous) => [...previous, sale]);
         setCart([]);

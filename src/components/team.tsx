@@ -3,19 +3,19 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { APP_NAME } from "@/lib/app-brand";
 import { inviteLink } from "@/lib/join-link";
-import { Banknote, ChevronRight, HandPlatter, Trash2, UserPlus } from "lucide-react";
+import { Banknote, ChevronRight, HandPlatter, Medal, Trash2, UserPlus, UserRound } from "lucide-react";
 import type { Member, Role, TeamRosterMember } from "@/lib/types";
 import { amountText, parseMoney } from "@/lib/domain";
 import { roleNames } from "@/lib/team";
 import type { SettingsProps } from "./settings";
-import { SubPage, useDraft } from "./settings";
+import { Row, SubPage, useDraft } from "./settings";
 import { AddMenu } from "./add-menu";
 import { BulkNamesSheet } from "./bulk-add";
 import { matches, RecordNoMatch, RecordSearch, RecordSheet, useRecordSave } from "./records";
 import { CopyButton } from "./share";
 import { Popo } from "./popo";
-import { ConfirmSheet, EmptyState, errorText, Explain, formatMoney, GlossyObject, MoneyField, PhotoPicker, Sheet, useFaces, usePin } from "./ui";
-import { blocked } from "@/lib/reject";
+import { ConfirmSheet, EmptyState, errorText, Explain, formatMoney, GlossyObject, MoneyField, PhotoPicker, Sheet, useFaces, usePin, useProfileLink } from "./ui";
+import { blocked, OFFLINE } from "@/lib/reject";
 import styles from "./operations.module.css";
 
 export function initials(name: string) {
@@ -36,6 +36,7 @@ export function Avatar({
   small = false,
   dim = false,
   large = false,
+  link = true,
 }: {
   name: string;
   /** The member id, to find their profile photo. */
@@ -43,15 +44,41 @@ export function Avatar({
   small?: boolean;
   dim?: boolean;
   large?: boolean;
+  /** Tapping the photo opens their profile. Off where the photo is part of a choice. */
+  link?: boolean;
 }) {
   const faces = useFaces();
+  const openProfile = useProfileLink();
   const photo = (id && faces.byId[id]) || faces.byName[name];
+  const opens = link && !dim && id && openProfile ? () => openProfile(id) : undefined;
   return (
     <span
       className={"avatar" + (small ? " small" : "") + (large ? " large" : "") + (dim ? " dim" : "") + (photo ? " has-photo" : "")}
       aria-hidden="true"
+      data-link={opens ? "" : undefined}
+      onClick={opens && ((event) => {
+        event.stopPropagation();
+        opens();
+      })}
     >
       {photo ? <img src={photo} alt="" /> : initials(name)}
+    </span>
+  );
+}
+
+/** A person's name. Tapping it opens their profile, like their photo. */
+export function PersonName({ id, name, dim = false, children }: { id?: string; name: string; dim?: boolean; children?: React.ReactNode }) {
+  const openProfile = useProfileLink();
+  const opens = !dim && id && openProfile ? () => openProfile(id) : undefined;
+  return (
+    <span
+      data-link={opens ? "" : undefined}
+      onClick={opens && ((event) => {
+        event.stopPropagation();
+        opens();
+      })}
+    >
+      {children ?? name}
     </span>
   );
 }
@@ -101,9 +128,12 @@ function MemberSheet({
   onSave,
   onResend,
   onRemove,
+  onTransfer,
+  onProfile,
   onClose,
 }: {
   member?: Member;
+  onProfile?: () => void;
   canChangeName: boolean;
   canChangeAccess: boolean;
   /** A pending invite's link. */
@@ -112,14 +142,16 @@ function MemberSheet({
   onSave: (input: { name: string; email: string; rate: number; owner?: boolean; photo?: string | null }) => Promise<boolean>;
   onResend?: () => Promise<boolean>;
   onRemove?: () => Promise<boolean>;
+  /** Set when the owner views a co-owner: hand them the business. */
+  onTransfer?: { owner: string; business: string; blockedReason?: string; run: () => Promise<boolean> };
   onClose: () => void;
 }) {
   const [name, setName] = useState(member?.name ?? "");
-  const [photo, setPhoto] = useState(member?.photo);
   const [email, setEmail] = useState(member?.email ?? "");
   const [rate, setRate] = useState(member && member.rate ? amountText(member.rate, currency) : "");
   const [owner, setOwner] = useState(member?.owner ?? false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmTransfer, setConfirmTransfer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copyError, setCopyError] = useState("");
@@ -161,7 +193,6 @@ function MemberSheet({
                   email: email.trim(),
                   rate: rate.trim() ? parseMoney(rate, currency) : 0,
                   ...(canChangeAccess && owner !== member?.owner ? { owner } : {}),
-                  ...(member && photo !== member.photo ? { photo: photo ?? null } : {}),
                 }),
               )
             }
@@ -182,13 +213,24 @@ function MemberSheet({
               Resend
             </button>
           )}
+          {onTransfer && member?.owner && (
+            <button
+              className="btn ghost compact block"
+              aria-haspopup="dialog"
+              disabled={busy}
+              {...blocked(onTransfer.blockedReason ?? (owner !== member.owner && "Save their access first."))}
+              onClick={() => setConfirmTransfer(true)}
+            >
+              Transfer ownership
+            </button>
+          )}
           {removeButton}
         </>
       }
     >
-      {member && (
-        <div className="card card-pad">
-          <PhotoPicker face value={photo} onChange={setPhoto} label="profile photo" />
+      {member && onProfile && (
+        <div className="card card-list">
+          <Row icon={<Medal size={18} strokeWidth={1.8} />} title="Profile" description="Staff details, streak and badges" onClick={onProfile} />
         </div>
       )}
       <div className="card card-pad stack gap-14">
@@ -234,11 +276,13 @@ function MemberSheet({
           <label className="field">
             <span className="field-head">
               Business access
-              <Explain title="Business access">Owners can manage the register, settings, and team, and see pay and profit.</Explain>
+              <Explain title="Business access">
+                Co-owners can manage the register, settings, and team, and see pay and profit, just like the owner. Only the owner can delete the business or transfer ownership.
+              </Explain>
             </span>
             <select className="select" value={owner ? "owner" : "member"} onChange={(e) => setOwner(e.target.value === "owner")}>
               <option value="member">Team member</option>
-              <option value="owner">Owner</option>
+              <option value="owner">Co-owner</option>
             </select>
           </label>
         </div>
@@ -265,6 +309,20 @@ function MemberSheet({
         </div>
       )}
     </Sheet>
+    {confirmTransfer && member && onTransfer && (
+      <ConfirmSheet
+        title={`Make ${member.name} the owner?`}
+        detail={`${member.name} becomes the owner of ${onTransfer.business}. You, ${onTransfer.owner}, stay on as a co-owner. Only ${member.name} can transfer it back.`}
+        confirmLabel="Transfer ownership"
+        blockedReason={onTransfer.blockedReason}
+        onClose={() => setConfirmTransfer(false)}
+        onConfirm={async () => {
+          const done = await onTransfer.run();
+          if (done) onClose();
+          return done;
+        }}
+      />
+    )}
     {confirmRemove && member && onRemove && (
       <ConfirmSheet
         title={member.joined ? "Remove team member?" : "Cancel invitation?"}
@@ -284,12 +342,130 @@ function MemberSheet({
   );
 }
 
+/**
+ * The team's open invite link: one link for the group chat, no names or emails. Whoever opens it
+ * and signs in joins as a team member. Inviting one person (by email, or as an owner) sits below.
+ */
+function TeamLinkSheet({
+  code,
+  demo,
+  onTurn,
+  onInviteOne,
+  onClose,
+}: {
+  code?: string;
+  demo?: boolean;
+  onTurn: (on: boolean) => Promise<boolean>;
+  onInviteOne: () => void;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copyError, setCopyError] = useState("");
+  const [confirm, setConfirm] = useState<"replace" | "off" | null>(null);
+  const link = code ? inviteLink(location.origin, code) : "";
+  async function turnOn() {
+    setBusy(true);
+    setError("");
+    try {
+      await onTurn(true);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Sheet
+        title="Invite to the team"
+        onClose={onClose}
+        busy={busy}
+        help={
+          <>
+            <p>Share one link in your group chat. Anyone who opens it and signs in joins as a team member, without a name or email from you. They fill in their own name and staff details after joining.</p>
+            <p>Owners can replace the link or turn it off at any time. The old link stops working, and people who already joined stay on the team.</p>
+          </>
+        }
+        footer={
+          link ? (
+            <>
+              <CopyButton
+                primary
+                text={link}
+                label="Copy team link"
+                icon={<GlossyObject className="action-object" object="inviteLink" />}
+                disabled={busy}
+                onError={setCopyError}
+              />
+              <div className="row gap-8">
+                <button type="button" className="btn ghost compact grow" disabled={busy} onClick={() => setConfirm("replace")}>
+                  New link
+                </button>
+                <button type="button" className="btn ghost danger compact grow" disabled={busy} onClick={() => setConfirm("off")}>
+                  Turn off
+                </button>
+              </div>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn block"
+              disabled={busy}
+              {...blocked(demo && "Sign in to share a team link.")}
+              onClick={() => void turnOn()}
+            >
+              {busy ? "Making link…" : "Make team link"}
+            </button>
+          )
+        }
+      >
+        <div className="card card-pad stack gap-4">
+          <span className="label">Team link</span>
+          {link ? (
+            <span className="strong ellipsis" translate="no">{link.replace(/^https?:\/\//, "")}</span>
+          ) : (
+            <span className="strong">Off</span>
+          )}
+        </div>
+        {error && <p className="alert" role="alert">{error}</p>}
+        {copyError && link && (
+          <div className="stack gap-8">
+            <p className="alert" role="alert">{copyError}</p>
+            <pre className="schedule-text">{link}</pre>
+          </div>
+        )}
+        <div className="card card-list">
+          <Row
+            icon={<UserRound size={18} strokeWidth={1.8} />}
+            title="Invite one person"
+            description="By name or email, with their pay"
+            onClick={onInviteOne}
+          />
+        </div>
+      </Sheet>
+      {confirm && (
+        <ConfirmSheet
+          title={confirm === "off" ? "Turn off the team link?" : "Make a new team link?"}
+          detail={confirm === "off"
+            ? "The link stops working. People who already joined stay on the team."
+            : "The old link stops working. Share the new one with anyone who hasn’t joined yet."}
+          confirmLabel={confirm === "off" ? "Turn off" : "Make new link"}
+          destructive={confirm === "off"}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => onTurn(confirm === "replace")}
+        />
+      )}
+    </>
+  );
+}
+
 function memberAccessLabel({ primaryOwner, owner }: TeamRosterMember, demo = false) {
   if (primaryOwner || (demo && owner)) return "Owner";
   return owner ? "Co-owner" : "Team member";
 }
 
-export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" | "onAction" | "onSaved" | "onBack" | "backLabel"> & {
+export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" | "onAction" | "onSaved" | "onBack" | "backLabel" | "onProfile"> & {
   startAdding?: boolean;
   primaryAction?: ReactNode;
 }) {
@@ -298,10 +474,13 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
   const me = props.state.me;
   const roster = props.state.teamRoster ?? [];
   const canManage = !me || me.owner;
+  const amOwner = team.some((m) => m.id === me?.memberId && m.primaryOwner);
   const canLeave = !props.demo && me && (!me.owner || team.some((m) => m.id === me.memberId && !m.primaryOwner));
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const [editing, setEditing] = useState<Member | "new" | null>(props.startAdding ? "new" : null);
-  const canChangeName = !editing || editing === "new" || !editing.primaryOwner || editing.id === me?.memberId;
+  const [editing, setEditing] = useState<Member | "new" | null>(null);
+  const [linkOpen, setLinkOpen] = useState(Boolean(props.startAdding));
+  // A joined person's name is theirs to change, from their own profile.
+  const canChangeName = !editing || editing === "new" || !editing.joined;
   // After an invite, open the new person so their link is ready to share.
   const invited = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -325,7 +504,7 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
   const inTab = pending ? waiting : sorted;
   const shown = inTab.filter((m) => matches(query, m.name, m.email));
   const invite = (
-    <button className={`btn${props.primaryAction ? " secondary" : ""}`} onClick={() => setEditing("new")}>
+    <button className={`btn${props.primaryAction ? " secondary" : ""}`} onClick={() => setLinkOpen(true)}>
       <UserPlus size={18} /> Invite
     </button>
   );
@@ -384,7 +563,7 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
                   <Avatar id={m.id} name={m.name} dim={!m.joined} />
                   <span className="grow stack">
                     <span className="ellipsis">
-                      {m.name}
+                      <PersonName id={m.id} name={m.name} dim={!m.joined} />
                     </span>
                     <span className="label ellipsis">
                       {m.joined
@@ -398,9 +577,19 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
               ))}
             </div>
           )}
+          {linkOpen && (
+            <TeamLinkSheet
+              key="team-link"
+              code={props.state.teamLink}
+              demo={props.demo}
+              onTurn={(on) => act({ action: "teamLink", on }, on ? "Team link ready" : "Team link turned off")}
+              onInviteOne={() => setEditing("new")}
+              onClose={() => setLinkOpen(false)}
+            />
+          )}
           {editing && (
             <MemberSheet
-              key={editing === "new" ? "new" : editing.id}
+              key={editing === "new" ? "new" : "member-" + editing.id}
               member={editing === "new" ? undefined : editing}
               canChangeName={canChangeName}
               canChangeAccess={editing !== "new" && editing.joined && !editing.primaryOwner && editing.id !== props.state.me?.memberId}
@@ -417,17 +606,24 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
                   : act(
                       { action: "member", memberId: editing.id, ...(canChangeName ? { name: input.name } : {}), rate: input.rate, owner: input.owner },
                       "Saved " + input.name,
-                    ).then(
-                      async (done) =>
-                        done &&
-                        (input.photo === undefined ||
-                          (await act({ action: "profile", memberId: editing.id, photo: input.photo }, "Saved " + input.name))),
                     )
               }
               onResend={
                 editing === "new" || editing.joined || !editing.email || props.demo
                   ? undefined
                   : () => act({ action: "invite", name: editing.name, email: editing.email, rate: editing.rate })
+              }
+              // The teammate sheet stays open underneath, so Back returns to it.
+              onProfile={editing !== "new" && editing.joined && props.onProfile ? () => props.onProfile!(editing.id) : undefined}
+              onTransfer={
+                editing !== "new" && editing.owner && editing.joined && !editing.primaryOwner && amOwner && !props.demo && me
+                  ? {
+                      owner: me.name,
+                      business: business.name,
+                      blockedReason: props.online ? undefined : OFFLINE,
+                      run: () => act({ action: "transferOwnership", memberId: editing.id }, editing.name + " is now the owner"),
+                    }
+                  : undefined
               }
               onRemove={
                 editing === "new" || editing.owner
@@ -444,14 +640,17 @@ export function TeamPage(props: Pick<SettingsProps, "state" | "online" | "demo" 
       {!canManage && roster.length > 0 && (
         <div className="card card-list" role="list" aria-label="Team roster">
           {roster.map((person) => (
-            <div className="list-row" role="listitem" key={person.id}>
-              <Avatar id={person.id} name={person.name} />
-              <span className="grow stack">
-                <span className="ellipsis">
-                  {person.name}{person.id === me.memberId && <span className="label"> (you)</span>}
+            <div role="listitem" key={person.id}>
+              <button type="button" className="list-row" disabled={!props.onProfile} onClick={() => props.onProfile?.(person.id)}>
+                <Avatar id={person.id} name={person.name} link={false} />
+                <span className="grow stack">
+                  <span className="ellipsis">
+                    {person.name}{person.id === me.memberId && <span className="label"> (you)</span>}
+                  </span>
+                  <span className="label">{memberAccessLabel(person)}</span>
                 </span>
-                <span className="label">{memberAccessLabel(person)}</span>
-              </span>
+                {props.onProfile && <ChevronRight size={18} className="chev" aria-hidden="true" />}
+              </button>
             </div>
           ))}
         </div>

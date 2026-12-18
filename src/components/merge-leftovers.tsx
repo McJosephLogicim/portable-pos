@@ -3,13 +3,13 @@
 import { blocked } from "@/lib/reject";
 import { useState } from "react";
 import { Check } from "lucide-react";
-import { mergeableShifts, mergeLeftovers } from "@/lib/domain";
+import { boothKey, mergeableShifts, mergeLeftovers } from "@/lib/domain";
 import { itemPhotos } from "@/lib/item-photos";
 import { ItemPreview } from "./item-preview";
 import { unitText } from "@/lib/stock";
 import { dayOf } from "@/lib/team";
 import { shiftName } from "@/lib/shift-name";
-import type { RegisterState } from "@/lib/types";
+import type { RegisterState, Shift } from "@/lib/types";
 import { buzz, errorText, Sheet, usePin } from "./ui";
 
 /** Finished shifts whose leftovers can be added into what each shift starts with. */
@@ -37,10 +37,13 @@ export function MergeLeftoversSheet({
   const items = business.settings.stockItems ?? [];
   const shifts = useMergeable(state);
   const withPin = usePin();
-  // The latest day's booths are picked to start with.
+  // Leftovers only merge within one organizer and event. The latest day's booths of the
+  // latest shift's organizer and event are picked to start with.
+  const bookingOf = (shift: Shift) => state.bookings?.find((b) => b.id === shift.bookingId);
+  const booth = (shift: Shift) => boothKey(bookingOf(shift));
   const latest = shifts[0]?.closedAt && dayOf(shifts[0].closedAt, zone);
   const [picked, setPicked] = useState<string[]>(() =>
-    shifts.filter((s) => s.closedAt && dayOf(s.closedAt, zone) === latest).map((s) => s.id),
+    shifts.filter((s) => s.closedAt && dayOf(s.closedAt, zone) === latest && booth(s) === booth(shifts[0])).map((s) => s.id),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -74,6 +77,7 @@ export function MergeLeftoversSheet({
       help={
         <>
           <p>When booths at the same event are done, add up what each one had left. That total becomes what every shift starts with.</p>
+          <p>You can merge shifts from one organizer and event at a time. Picking a shift from another one starts a new selection.</p>
           <p>A count at closing is used when there is one. Otherwise it's what the sales left. Each shift merges once.</p>
         </>
       }
@@ -104,12 +108,16 @@ export function MergeLeftoversSheet({
                   aria-pressed={on}
                   onClick={() => {
                     buzz.tap();
-                    setPicked(on ? picked.filter((id) => id !== s.id) : [...picked, s.id]);
+                    // Picking another organizer or event starts a new selection.
+                    const same = chosen.every((other) => booth(other) === booth(s));
+                    setPicked(on ? picked.filter((id) => id !== s.id) : same ? [...picked, s.id] : [s.id]);
                   }}
                 >
                   <span className="grow stack">
                     <span className="ellipsis">{shiftName(s, state)}</span>
-                    {s.openedBy && <span className="label ellipsis">{s.openedBy}</span>}
+                    {(bookingOf(s)?.organizer?.name || s.openedBy) && (
+                      <span className="label ellipsis">{[bookingOf(s)?.organizer?.name, s.openedBy].filter(Boolean).join(" · ")}</span>
+                    )}
                   </span>
                   <span className={"tick" + (on ? " on" : "")} aria-hidden="true">
                     <Check size={14} strokeWidth={3} />

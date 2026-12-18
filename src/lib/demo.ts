@@ -1,10 +1,11 @@
+import { sourceMatches } from "./expense-source";
 import { canonical } from "./offline-command";
 import { checkClosingNeeds, closingNeedsForShift } from "./closing-needs";
 import { reopenShift, reopenShiftProblem } from "./reopen-shift";
 import { adjustTillCount, type TillCount } from "./till-counts";
 import { demoMenu, demoStockItems } from "./demo-menu";
 import { checkCount, type CashCount } from "./cash";
-import { changeMenuItem, checkClosing, checkOpening, lastClosedShift, mergeLeftovers, openingStockModel, rentExpenseProblem, setShiftStock, shiftTotals, stockReplay, updateShiftMenu, type MenuItemChange } from "./domain";
+import { changeMenuItem, checkClosing, boothKey, checkOpening, lastClosedShift, mergeLeftovers, openingOrigin, openingStockModel, rentExpenseProblem, setShiftStock, shiftTotals, stockReplay, updateShiftMenu, type MenuItemChange } from "./domain";
 import { batchIngredientProblem, checkPrepRecipes, duplicateSku, hasStockCostAmounts, pricingInCurrency, round, withoutMenuCosts, withoutStockCosts } from "./stock";
 import { changeMenuCategories, menuCategoryNames, type MenuCategoryChange } from "./menu-categories";
 import { demoPlan } from "./demo-plan";
@@ -12,8 +13,10 @@ import { applyPlan, checkOpenShiftRoster, isOnShift, linkBookingProblem, PlanErr
 import { RequestFailure } from "./client";
 import { currencyDigits, defaultSettings, mergeShiftSettings } from "./settings";
 import type {
+  StaffDetails,
   Bootstrap,
   ClosingNeedInput,
+  Expense,
   ExpenseInput,
   OpeningExpense,
   Product,
@@ -151,15 +154,19 @@ export interface Closing {
 }
 export type OwnerAction =
   | { action: "reopen"; shiftId: string; closedAt: string; pin: string }
+  /** An owner corrects or removes an expense on any shift, closed ones included. No changes removes it. */
+  | { action: "fixExpense"; shiftId: string; expenseId: string; changes?: ExpenseInput; pin: string }
   | { action: "adjustTill"; shiftId: string; requestId: string; change: TillCount }
-  | { action: "editExpense"; shiftId: string; expenseId: string; changes: ExpenseInput }
-  | { action: "unexpense"; shiftId: string; expenseId: string }
   | { action: "completeOnboarding" }
+  /** Turn the team's open invite link on with a new code (replacing any old one), or off. */
+  | { action: "teamLink"; on: boolean; pin?: string }
   | { action: "deleteBusiness"; businessId: string; pin: string }
+  /** The owner hands the business to a co-owner and stays on as a co-owner. */
+  | { action: "transferOwnership"; memberId: string; pin?: string }
   | ({ action: "open"; expenses?: OpeningExpense[] } & Opening)
   | { action: "link"; newShift: WalkIn }
   | { action: "linkBooking"; shiftId: string; bookingId: string }
-  | { action: "profile"; memberId?: string; name?: string; photo?: string | null; pin?: string }
+  | { action: "profile"; memberId?: string; name?: string; photo?: string | null; details?: StaffDetails; pin?: string }
   | { action: "menu"; menu: Product[]; pin: string; stock?: Record<string, number> }
   | ((MenuItemChange | MenuCategoryChange) & { pin: string })
   | (PlanCommand & { pin?: string })
@@ -204,8 +211,10 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       if (!state.menu.length) throw Error("Add a menu item before opening the till.");
       const checklist = business.settings.checklist ?? [];
       const catalog = business.settings.stockItems;
-      const model = openingStockModel(state.menu, catalog, lastClosedShift(state.shifts));
+      const previous = lastClosedShift(state.shifts, state.bookings, state.bookings?.find((b) => b.id === input.bookingId));
+      const model = openingStockModel(state.menu, catalog, previous);
       const stock = checkOpening(state.menu, catalog, checklist, input.stock, input.checked, model);
+      const stockOrigin = openingOrigin(model, input.stock, stock, previous);
       const openingCount = checkCount(input.openingCount, input.openingCash);
       if (!input.bookingId) throw Error("Pick a scheduled shift to start. Add one on Shifts first.");
       const booking = state.bookings?.find((b) => b.id === input.bookingId);
@@ -233,6 +242,7 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
         ),
         ...(operation ? { id: booking.id, openedAt: operation.at } : {}),
         ...(Object.keys(stock).length ? { stock } : {}),
+        ...(stockOrigin ? { stockOrigin } : {}),
         ...(openingCount ? { openingCount } : {}),
         openedBy: state.me?.name,
         bookingId: booking.id,
@@ -255,24 +265,13 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       });
       return { ...state, shift, shifts: state.shifts.map((s) => s.id === shift.id ? shift : s) };
     }
-    case "editExpense":
-    case "unexpense": {
-      const found = (state.expenses ?? []).find((expense) =>
-        expense.id === input.expenseId && expense.shiftId === input.shiftId && !expense.voidedAt);
-      if (!found) throw Error("This expense is no longer on that shift.");
-      if (input.action === "unexpense") {
-        const voided = { ...found, voidedAt: new Date().toISOString() };
-        return { ...state, expenses: state.expenses!.map((expense) => expense.id === found.id ? voided : expense) };
-      }
-      const next = { ...found, ...input.changes };
-      if (input.changes.deduction === undefined && input.changes.source !== found.source) delete next.deduction;
-      return { ...state, expenses: state.expenses!.map((expense) => expense.id === found.id ? next : expense) };
-    }
     case "profile": {
       const me = state.me!;
       const id = input.memberId ?? me.memberId;
+      if (id !== me.memberId) throw Error("Only you can change your own profile.");
       const faces = { ...(state.faces ?? {}) };
-      const change: { photo?: string; name?: string } = {};
+      const change: { photo?: string; name?: string; details?: StaffDetails } = {};
+      if (input.details) change.details = input.details;
       if (input.photo !== undefined) {
         if (input.photo) faces[id] = input.photo;
         else delete faces[id];
@@ -445,9 +444,9 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
       if (!state.shift || state.shift.closedAt || (input.shiftId && state.shift.id !== input.shiftId))
         throw Error("This shift has already closed.");
       const shift = state.shift;
-      if (!state.bookings?.some((booking) => booking.id === shift.bookingId))
-        throw new RequestFailure(409, "Link this till to a shift before closing.");
-      const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? []);
+      const booking = state.bookings?.find((entry) => entry.id === shift.bookingId);
+      if (!booking) throw new RequestFailure(409, "Link this till to a shift before closing.");
+      const rentProblem = rentExpenseProblem(shift.id, state.expenses ?? [], booking);
       if (rentProblem) throw Error(rentProblem);
       const closingStock = checkClosing(shift, input.closingStock);
       const closingCount = checkCount(input.closingCount, input.countedCash);
@@ -481,11 +480,35 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
         soldOut: [],
       };
     }
+    case "fixExpense": {
+      if (!state.me?.owner) throw new RequestFailure(403, "Only the owner can change this.");
+      const found = state.expenses?.find((e) => e.id === input.expenseId && e.shiftId === input.shiftId);
+      if (!found) throw new RequestFailure(404, "That expense isn't on this account anymore.");
+      if (found.voidedAt) throw new RequestFailure(409, "This expense was already removed.");
+      const changes = input.changes;
+      if (changes && !sourceMatches(changes.source, changes.deduction))
+        throw Error("Choose where the expense was paid from.");
+      const fixed: Expense = changes ? { ...found, ...changes } : { ...found, voidedAt: operation?.at ?? new Date().toISOString() };
+      if (changes && changes.deduction === undefined && changes.source !== found.source) delete fixed.deduction;
+      const expenses = (state.expenses ?? []).map((e) => e.id === fixed.id ? fixed : e);
+      // A closed till's drawer difference follows its expenses.
+      const recount = (shift: Shift) => shift.id !== input.shiftId || !shift.closedAt || shift.countedCash == null ? shift
+        : { ...shift, difference: shift.countedCash - shiftTotals(shift, state.sales, expenses).expectedCash };
+      return {
+        ...state,
+        expenses,
+        shift: state.shift && recount(state.shift),
+        shifts: state.shifts.map(recount),
+      };
+    }
     case "mergeStock": {
       const business = state.business!;
       const picked = state.shifts.filter((s) => input.shiftIds.includes(s.id));
       if (picked.some((s) => !s.closedAt)) throw Error("Close every shift you picked before merging what's left.");
       if (picked.some((s) => s.mergedAt)) throw Error("Some of these leftovers were already merged. Open the list again.");
+      const byId = new Map((state.bookings ?? []).map((b) => [b.id, b]));
+      if (new Set(picked.map((s) => boothKey(s.bookingId ? byId.get(s.bookingId) : null))).size > 1)
+        throw Error("Merge shifts from one organizer and event at a time.");
       const total = mergeLeftovers(picked, business.settings.stockItems);
       const mergedAt = new Date().toISOString();
       return {
@@ -502,6 +525,10 @@ export function projectAction(state: RegisterState, input: OwnerAction, operatio
     }
     case "leaveTeam":
       throw Error("Sign in to leave a team.");
+    case "teamLink":
+      throw Error("Sign in to share a team link.");
+    case "transferOwnership":
+      throw Error("Sign in to transfer ownership.");
     case "completeOnboarding":
       if (operation && state.me?.owner) return { ...state, onboardingComplete: true };
       // Demo accounts have no onboarding record.

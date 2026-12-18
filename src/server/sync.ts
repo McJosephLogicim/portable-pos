@@ -3,7 +3,9 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { makeSale, priceLines, shiftTotals, stockReplay, totalLines, validCount } from "../lib/domain";
 import { reversalLabel } from "../lib/reversal-approval";
 import { applyStockCount, tillStockItems } from "../lib/till-counts";
+import { round } from "../lib/stock";
 import { closingNeedsForShift } from "../lib/closing-needs";
+import { sourceMatches } from "../lib/expense-source";
 import type { Product, ReversalEvent, Shift, StockCountEvent, StockItem, SyncIssue } from "../lib/types";
 import { isOnShift } from "../lib/team";
 import type { Transaction } from "./db";
@@ -94,7 +96,7 @@ async function checkStockMovement(tx: Transaction, current: Shift, event: StockC
     .filter((sale) => Date.parse(sale.createdAt) <= at);
   const left = stockReplay(prior, sold).left[event.item.id] ?? null;
   if (!event.addition && left !== event.previous) return "Stock changed on another device. Reopen the item to check its count.";
-  if (event.addition && (!event.amount || !validCount((left ?? 0) + event.amount))) return "Reopen the item to check the quantity added.";
+  if (event.addition && (!event.amount || !validCount(round((left ?? 0) + event.amount)))) return "Reopen the item to check the quantity added or removed.";
 }
 
 async function reverseSavedSale(tx: Transaction, shift: typeof shifts.$inferSelect, event: ReversalEvent,
@@ -212,7 +214,7 @@ export async function applyEvents(
     if (event.type === "expense") {
       const e = event.expense;
       ensure(event.id === e.id && e.shiftId === shift.id, "This expense couldn't be saved. Try logging it again.");
-      ensure(!e.deduction || (e.deduction.kind === "member") === (e.source === "pocket"), "Choose where the expense was paid from.");
+      ensure(sourceMatches(e.source, e.deduction), "Choose where the expense was paid from.");
       await tx
         .insert(expenses)
         .values({
@@ -231,7 +233,7 @@ export async function applyEvents(
     }
     if (event.type === "editExpense" || event.type === "unexpense") {
       const changes = event.type === "editExpense" ? event.changes : undefined;
-      ensure(!changes?.deduction || (changes.deduction.kind === "member") === (changes.source === "pocket"), "Choose where the expense was paid from.");
+      ensure(!changes || sourceMatches(changes.source, changes.deduction), "Choose where the expense was paid from.");
       await tx
         .update(expenses)
         .set(changes ? {
@@ -264,7 +266,7 @@ export async function applyEvents(
         cart: sale.lines,
         soldOut: [],
         tender: sale.tender,
-        discountId: sale.discount?.id,
+        discountIds: (sale.discounts ?? (sale.discount ? [sale.discount] : [])).map((d) => d.id),
         received: sale.received,
         parts: sale.splits?.slice(0, -1).map((part) => ({ tender: part.id, amount: part.amount })),
         createdAt: sale.createdAt,

@@ -1,5 +1,6 @@
 import { currencyDigits, discountAmount, legacyPayment } from "./settings";
 import { canMake, round, shiftStock, stockAmountFits, stockModel, withoutMenuCosts } from "./stock";
+import { withCurrentStockNames } from "./stock-names";
 import type {
   CartLine,
   Expense,
@@ -8,10 +9,14 @@ import type {
   ReceiptLine,
   ReceiptStockUse,
   Sale,
+  SaleDiscount,
   SalePart,
+  Booking,
   Shift,
   StockItem,
+  StockOrigin,
   StockSet,
+  StockStart,
   Tender,
 } from "./types";
 
@@ -163,6 +168,18 @@ export function legacyStockUses(
  * for the sale, the sale goes ahead and nothing is taken. Setting a new amount mid-shift
  * starts the item again from there.
  */
+/** One line in a stock item's activity for a shift, oldest first. */
+export type StockEntry =
+  /** Where the shift started: the opening amount, or the first amount set mid-shift. */
+  | { kind: "start"; amount: number; at: string; origin?: StockStart | "midShift"; by?: string }
+  | { kind: "added" | "removed"; amount: number; total: number; at: string; by?: string }
+  /** A new total entered by hand. `change` is the difference from what was there. */
+  | { kind: "set"; amount: number; change: number; at: string; by?: string }
+  /** Sales between two other entries, added up. */
+  | { kind: "sold"; amount: number; sales: number; total: number; at: string; until: string; ranOut?: true }
+  /** The closing count. `change` is the difference from what the sales left. */
+  | { kind: "counted"; amount: number; change: number; at: string };
+
 export function stockReplay(shift: Shift, sales: Sale[]) {
   const left: Record<string, number> = { ...(shift.stock ?? {}) };
   const used: Record<string, number> = Object.fromEntries(Object.keys(left).map((id) => [id, 0]));
@@ -171,6 +188,15 @@ export function stockReplay(shift: Shift, sales: Sale[]) {
   const peak: Record<string, number> = { ...left };
   /** Stock items a sale found too little of since they were last set. */
   const short = new Set<string>();
+  /** What happened to each item, oldest first. */
+  const log: Record<string, StockEntry[]> = Object.fromEntries(Object.entries(left).map(([id, amount]) => [id, [{
+    kind: "start", amount, at: shift.openedAt, ...(shift.stockOrigin?.items[id] ? { origin: shift.stockOrigin.items[id] } : {}),
+  }]]));
+  const selling: Record<string, Extract<StockEntry, { kind: "sold" }>> = {};
+  const flush = (id: string) => {
+    if (selling[id]) log[id].push(selling[id]);
+    delete selling[id];
+  };
   const recipes = new Map(shift.menu.map((item) => [item.id, productStockUses(item)]));
   const original = new Map(Object.entries(shift.legacyStockUses ?? {}));
   const sold = sales
@@ -186,11 +212,19 @@ export function stockReplay(shift: Shift, sales: Sale[]) {
   };
   for (const event of events) {
     if ("set" in event) {
-      left[event.set.stockId] = event.set.addition ? snap((left[event.set.stockId] ?? 0) + event.set.amount) : event.set.amount;
-      used[event.set.stockId] ??= 0;
-      start[event.set.stockId] ??= event.set.amount;
-      peak[event.set.stockId] = Math.max(peak[event.set.stockId] ?? 0, left[event.set.stockId]);
-      short.delete(event.set.stockId);
+      const { stockId: id, amount, at, by } = event.set;
+      const before = left[id];
+      flush(id);
+      left[id] = event.set.addition ? snap((before ?? 0) + amount) : amount;
+      const who = by ? { by } : {};
+      const entries = (log[id] ??= []);
+      if (event.set.addition) entries.push({ kind: amount < 0 ? "removed" : "added", amount: Math.abs(amount), total: left[id], at, ...who });
+      else if (before === undefined) entries.push({ kind: "start", amount, at, origin: "midShift", ...who });
+      else entries.push({ kind: "set", amount, change: snap(amount - before), at, ...who });
+      used[id] ??= 0;
+      start[id] ??= amount;
+      peak[id] = Math.max(peak[id] ?? 0, left[id]);
+      short.delete(id);
       continue;
     }
     for (const line of event.sale.lines)
@@ -198,15 +232,66 @@ export function stockReplay(shift: Shift, sales: Sale[]) {
         original.get(line.productId) ?? recipes.get(line.productId) ?? []) {
         if (!(stockId in left)) continue;
         const need = line.quantity * amount;
+        const entry = (selling[stockId] ??= { kind: "sold", amount: 0, sales: 0, total: left[stockId], at: event.sale.createdAt, until: event.sale.createdAt });
+        entry.until = event.sale.createdAt;
         if (!counted && !stockAmountFits(need, left[stockId])) {
           short.add(stockId);
+          entry.ranOut = true;
           continue;
         }
         left[stockId] = snap(left[stockId] - need);
         used[stockId] = snap(used[stockId] + need);
+        entry.amount = snap(entry.amount + need);
+        entry.total = left[stockId];
       }
+    // Count each sale once per item, even when two lines use it.
+    for (const id of new Set(event.sale.lines.flatMap((line) => (line.stockUses ?? original.get(line.productId) ?? recipes.get(line.productId) ?? []).map((use) => use.stockId))))
+      if (selling[id]) selling[id].sales++;
   }
-  return { left, used, start, short, peak };
+  for (const id of Object.keys(selling)) flush(id);
+  return { left, used, start, short, peak, log };
+}
+
+/** What a shift did with one stock item, added up from its activity. */
+export interface StockSummary {
+  /** Where it started. Items first tracked by an addition start from 0. */
+  start: number;
+  added: number;
+  removed: number;
+  /** The net change from totals entered by hand. */
+  adjusted: number;
+  sold: number;
+  /** What the sales left, before any closing count. */
+  expected: number;
+  counted?: number;
+}
+
+/**
+ * Everything that happened to each stock item on a shift: how it started, what was added,
+ * removed, set by hand and sold, and the closing count.
+ */
+export function stockActivity(shift: Shift, sales: Sale[]) {
+  const replay = stockReplay(shift, sales);
+  const entries: Record<string, StockEntry[]> = {};
+  const summary: Record<string, StockSummary> = {};
+  for (const [id, log] of Object.entries(replay.log)) {
+    const list = [...log];
+    const counted = shift.closedAt ? shift.closingStock?.[id] : undefined;
+    const expected = round(replay.left[id] ?? 0);
+    if (counted !== undefined) list.push({ kind: "counted", amount: counted, change: round(counted - expected), at: shift.closedAt! });
+    const total: StockSummary = { start: 0, added: 0, removed: 0, adjusted: 0, sold: 0, expected };
+    for (const entry of list) {
+      if (entry.kind === "start") total.start = entry.amount;
+      else if (entry.kind === "added") total.added = round(total.added + entry.amount);
+      else if (entry.kind === "removed") total.removed = round(total.removed + entry.amount);
+      else if (entry.kind === "set") total.adjusted = round(total.adjusted + entry.change);
+      else if (entry.kind === "sold") total.sold = round(total.sold + entry.amount);
+    }
+    if (counted !== undefined) total.counted = counted;
+    entries[id] = list;
+    summary[id] = total;
+  }
+  return { ...replay, entries, summary };
 }
 
 /** How much of each stock item is still on hand this shift. */
@@ -248,7 +333,7 @@ export function updateShiftMenu(
     menu: current,
     legacyStockUses: legacyStockUses(current, [shift.menu], shift.legacyStockUses),
     stockSets: stockSets.length ? stockSets : undefined,
-    settings: tracked.size ? { ...shift.settings, stockItems: [...tracked.values()] } : shift.settings,
+    settings: tracked.size ? { ...shift.settings, stockItems: withCurrentStockNames([...tracked.values()], current, stockItems) } : shift.settings,
   };
 }
 
@@ -256,10 +341,44 @@ export function validCount(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1_000_000 && round(n) === n;
 }
 
-/** Shift numbers follow the register's opening order, even when tills overlap. */
-export function lastClosedShift(shifts: Shift[]) {
-  return shifts.reduce<Shift | undefined>((last, shift) =>
-    shift.closedAt && (!last || shift.number > last.number) ? shift : last, undefined);
+/** Shifts belong to the same booth when they share an organizer and an event. */
+export function boothKey(booking: Pick<Booking, "organizer" | "event"> | null | undefined) {
+  return JSON.stringify([booking?.organizer?.id ?? null, booking?.event?.id ?? null]);
+}
+
+/**
+ * The latest closed shift for the same organizer and event as `booking`. Stock only carries
+ * over inside a booth, so another event's or organizer's leftovers never start this one.
+ * Shift numbers follow the register's opening order, even when tills overlap.
+ */
+export function lastClosedShift(shifts: Shift[], bookings: readonly Booking[] | undefined, booking: Pick<Booking, "id" | "organizer" | "event"> | undefined) {
+  if (!booking) return undefined;
+  const key = boothKey(booking);
+  const byId = new Map((bookings ?? []).map((b) => [b.id, b]));
+  return shifts.reduce<Shift | undefined>((last, shift) => {
+    if (!shift.closedAt || shift.bookingId === booking.id || (last && shift.number <= last.number)) return last;
+    const own = shift.bookingId ? byId.get(shift.bookingId) : undefined;
+    return own && boothKey(own) === key ? shift : last;
+  }, undefined);
+}
+
+/**
+ * How each opening amount was set. An amount equal to the carried closing count is carried
+ * over, any other amount sent is a fresh count, and the rest is the saved starting amount.
+ */
+export function openingOrigin(
+  model: Pick<ReturnType<typeof openingStockModel>, "carried">,
+  sent: Record<string, number>,
+  opening: Record<string, number>,
+  previous?: Pick<Shift, "id" | "number" | "bookingId">,
+): StockOrigin | undefined {
+  const items: Record<string, StockStart> = {};
+  for (const id of Object.keys(opening))
+    items[id] = id in model.carried && (sent[id] === undefined || sent[id] === model.carried[id]) ? "carried"
+      : sent[id] !== undefined ? "counted" : "saved";
+  if (!Object.keys(items).length) return undefined;
+  const carried = Object.values(items).includes("carried");
+  return { items, ...(carried && previous ? { from: { id: previous.id, number: previous.number, ...(previous.bookingId ? { bookingId: previous.bookingId } : {}) } } : {}) };
 }
 
 export function openingStockModel(menu: Product[], catalog: StockItem[] | undefined, previous?: Shift) {
@@ -310,8 +429,17 @@ export function checkOpening(
   return opening;
 }
 
-/** Only a current rent expense on this till satisfies the closing requirement. */
-export function rentExpenseProblem(shiftId: string, expenses: Expense[]) {
+/** Whether a shift has rent set in its details, so its till must log Rent before closing. */
+export function rentDue(booking: Pick<Booking, "rent" | "rentDue"> | undefined) {
+  return Boolean(booking && ((booking.rent ?? 0) > 0 || booking.rentDue));
+}
+
+/**
+ * When the shift has rent set, only a current rent expense on this till satisfies the
+ * closing requirement. With no rent set, nothing is required.
+ */
+export function rentExpenseProblem(shiftId: string, expenses: Expense[], booking: Pick<Booking, "rent" | "rentDue"> | undefined) {
+  if (!rentDue(booking)) return false;
   return expenses.some((expense) => expense.shiftId === shiftId && !expense.voidedAt && expense.label.trim().toLowerCase() === "rent")
     ? false : "Log Rent in Expenses before closing this till.";
 }
@@ -376,6 +504,7 @@ export function setShiftStock(
   stockItems: StockItem[] | undefined,
   now: Record<string, number>,
   at = new Date().toISOString(),
+  by?: string,
 ) {
   const ids = Object.keys(now).filter((id) => validCount(now[id]));
   if (!ids.length) return shift;
@@ -387,7 +516,7 @@ export function setShiftStock(
     if (!tracked.some((i) => i.id === id)) tracked.push({
       id: item.id, name: item.name, unit: item.unit, ...(item.tillOnly ? { tillOnly: true } : {}),
     });
-    sets.push({ stockId: id, amount: now[id], at });
+    sets.push({ stockId: id, amount: now[id], at, ...(by ? { by } : {}) });
   }
   return {
     ...shift,
@@ -430,7 +559,8 @@ interface SaleInput {
   cart: CartLine[];
   soldOut: string[];
   tender: Tender;
-  discountId?: string;
+  /** Discounts picked for the sale. They stack, each worked out on the subtotal. */
+  discountIds?: string[];
   /** What was handed over for the last part, `tender`. It covers the rest of the total. */
   received: number;
   /** Parts paid before the last one, when the customer split the payment. */
@@ -447,11 +577,23 @@ interface SaleInput {
   recorded?: boolean;
 }
 
-/** How many proof photos a sale needs: one per payment part that asks for it, one for the discount. */
-export function proofsNeeded(shift: Shift, tender: Tender, discountId?: string, parts: SplitInput[] = []) {
-  const discount = discountId ? shift.settings.discounts.find((d) => d.id === discountId) : undefined;
+/** How many proof photos a sale needs: one per payment part that asks for it, one per discount that does. */
+export function proofsNeeded(shift: Shift, tender: Tender, discountIds: string[] = [], parts: SplitInput[] = []) {
   const paid = [...parts.map((p) => p.tender), tender];
-  return paid.filter((id) => shift.settings.payments.find((p) => p.id === id)?.proof).length + (discount?.proof ? 1 : 0);
+  return (
+    paid.filter((id) => shift.settings.payments.find((p) => p.id === id)?.proof).length +
+    discountIds.filter((id) => shift.settings.discounts.find((d) => d.id === id)?.proof).length
+  );
+}
+
+/** Every discount on a receipt, including receipts saved with a single discount. */
+export function saleDiscounts(sale: Pick<Sale, "discounts" | "discount">): SaleDiscount[] {
+  return sale.discounts ?? (sale.discount ? [sale.discount] : []);
+}
+
+/** "Senior / PWD + Staff" for a receipt's discounts. */
+export function discountNames(sale: Pick<Sale, "discounts" | "discount">) {
+  return saleDiscounts(sale).map((d) => d.name).join(" + ");
 }
 
 /** An earlier part of a split payment: some of the total, paid in one method. */
@@ -481,21 +623,33 @@ function salePart(method: PaymentMethod, amount: number): SalePart {
   };
 }
 
-/** Subtotal, discount and total for a cart, using the shift's own discount list. */
+/**
+ * Subtotal, discounts and total for a cart, using the shift's own discount list.
+ * Discounts stack: each is worked out on the subtotal, the same way a single discount is,
+ * and together they never take off more than the subtotal.
+ */
 export function priceOrder(
   shift: Shift,
   lines: ReceiptLine[],
-  discountId?: string,
+  discountIds: string[] = [],
 ) {
   const subtotal = totalLines(lines);
-  if (!discountId) return { subtotal, total: subtotal };
-  const found = shift.settings.discounts.find((d) => d.id === discountId);
-  if (!found) throw Error("That discount is not available this shift.");
-  const amount = discountAmount(found, subtotal);
+  const wanted = new Set(discountIds);
+  if (wanted.size > 20) throw Error("Pick 20 discounts at most.");
+  for (const id of wanted)
+    if (!shift.settings.discounts.some((d) => d.id === id)) throw Error("That discount is not available this shift.");
+  let left = subtotal;
+  const discounts: SaleDiscount[] = shift.settings.discounts
+    .filter((d) => wanted.has(d.id))
+    .map((found) => {
+      const amount = Math.min(left, discountAmount(found, subtotal));
+      left -= amount;
+      return { id: found.id, name: found.name, amount };
+    });
   return {
     subtotal,
-    discount: { id: found.id, name: found.name, amount },
-    total: subtotal - amount,
+    ...(discounts.length ? { discounts } : {}),
+    total: left,
   };
 }
 
@@ -519,10 +673,10 @@ export function makeSale(input: SaleInput): Sale {
     stockUses: recipes.get(line.productId) ?? [],
   }));
   if (input.stock && !input.recorded) checkStock(input.shift, lines, input.stock);
-  const { subtotal, discount, total } = priceOrder(
+  const { subtotal, discounts, total } = priceOrder(
     input.shift,
     lines,
-    input.discountId,
+    input.discountIds,
   );
   const earlier = parts.reduce((sum, part) => sum + part.amount, 0);
   if (parts.length && earlier >= total) throw Error("The split parts cover more than the total. Remove a part.");
@@ -542,7 +696,7 @@ export function makeSale(input: SaleInput): Sale {
     createdAt: input.createdAt,
     lines,
     subtotal,
-    ...(discount ? { discount } : {}),
+    ...(discounts ? { discounts } : {}),
     total,
     tender: method.id,
     payment: (({ amount: _, ...payment }) => payment)(salePart(method, due)),
@@ -553,12 +707,14 @@ export function makeSale(input: SaleInput): Sale {
   if (new TextEncoder().encode(JSON.stringify(sale)).length > 1_000_000)
     throw Error("This order is too large for a single receipt.");
   const proofs = input.proofs ?? [];
-  if (!input.recorded && proofs.length < proofsNeeded(input.shift, input.tender, input.discountId, input.parts))
+  if (!input.recorded && proofs.length < proofsNeeded(input.shift, input.tender, input.discountIds, input.parts)) {
+    const needsId = discounts?.find((d) => input.shift.settings.discounts.find((s) => s.id === d.id)?.proof);
     throw Error(
-      discount && input.shift.settings.discounts.find((d) => d.id === discount.id)?.proof
-        ? `Take a photo of the ${discount.name} ID first.`
-        : `Take a photo of the ${(parts.find((p) => methodFor(p.id)?.proof) ?? method).name} payment first.`,
+      needsId
+        ? `Add a photo of the ${needsId.name} ID first.`
+        : `Add a photo of the ${(parts.find((p) => methodFor(p.id)?.proof) ?? method).name} payment first.`,
     );
+  }
   if (proofs.length) sale.proofs = proofs.slice(0, 8);
   return sale;
 }
@@ -593,11 +749,17 @@ export function totalsForRecords(payments: PaymentMethod[], sales: Sale[], expen
     cashExpenses: 0,
     /** Paid by someone out of pocket, owed back to them. */
     pocketExpenses: 0,
+    /** Paid from somewhere that isn't tracked: part of the shift's costs, not the drawer or anyone's pay-back. */
+    otherExpenses: 0,
   };
   for (const e of expenses) {
     if ((shiftId !== undefined && e.shiftId !== shiftId) || e.voidedAt) continue;
     if (e.source === "pocket") {
       result.pocketExpenses += e.amount;
+      continue;
+    }
+    if (e.source === "other") {
+      result.otherExpenses += e.amount;
       continue;
     }
     result.tillExpenses += e.amount;
@@ -628,7 +790,7 @@ export function totalsForRecords(payments: PaymentMethod[], sales: Sale[], expen
       if (payment.kind === "cash") result.cash += amount;
     }
     result.total += sale.total;
-    result.discounts += sale.discount?.amount ?? 0;
+    for (const d of saleDiscounts(sale)) result.discounts += d.amount;
     result.count++;
   }
   result.methods = [...methods.values()];

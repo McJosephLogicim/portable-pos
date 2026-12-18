@@ -1,0 +1,2 @@
+ALTER TABLE "portable_pos"."businesses" ADD COLUMN "team_invite_code" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "businesses_team_invite_code" ON "portable_pos"."businesses" USING btree ("team_invite_code");

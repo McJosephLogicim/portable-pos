@@ -20,7 +20,7 @@ function brandOf(row: typeof businesses.$inferSelect): LinkPreview["business"] {
   };
 }
 
-/** A pending /i/ invite: whose business, who invited, and who it is for. */
+/** An /i/ link: a pending invite (whose business, who invited, and who it is for) or the team's open link. */
 export async function invitePreview(code: string): Promise<LinkPreview | null> {
   const db = getDb();
   const [row] = await db
@@ -28,16 +28,19 @@ export async function invitePreview(code: string): Promise<LinkPreview | null> {
     .from(members)
     .innerJoin(businesses, eq(businesses.id, members.businessId))
     .where(eq(members.inviteCode, code));
-  if (!row || row.member.userId) return null;
+  if (row?.member.userId) return null;
+  const business = row?.business ??
+    (await db.select().from(businesses).where(eq(businesses.teamInviteCode, code)))[0];
+  if (!business) return null;
   const [owner] = await db
     .select({ name: members.name })
     .from(members)
-    .where(and(eq(members.businessId, row.business.id), eq(members.userId, row.business.ownerId)));
+    .where(and(eq(members.businessId, business.id), eq(members.userId, business.ownerId)));
   return {
-    business: brandOf(row.business),
+    business: brandOf(business),
     invite: {
-      name: row.member.name,
-      owner: row.member.owner,
+      ...(row ? { name: row.member.name } : {}),
+      owner: row?.member.owner ?? false,
       ...(owner?.name ? { invitedBy: owner.name } : {}),
     },
   };

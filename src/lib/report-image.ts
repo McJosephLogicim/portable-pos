@@ -1,7 +1,7 @@
 import { countRows } from "./cash";
 import { APP_NAME, appIcons, leaderboardCrown } from "./app-brand";
 import type { LeaderboardShare } from "./insights";
-import { differenceText, expenseSourceLabel, floatSourceLabel, paymentAmounts, type ShiftReport } from "./report";
+import { differenceText, expenseSourceLabel, floatSourceLabel, paymentAmounts, stockRowText, type ShiftReport } from "./report";
 import { itemInitials } from "./item-photos";
 import { round, unitText } from "./stock";
 import { leaderboardColors } from "./theme";
@@ -52,21 +52,14 @@ function cover(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number,
   ctx.restore();
 }
 
-function squircle(ctx: Ctx, x: number, y: number, size: number) {
-  const middle = size / 2;
-  const inset = size * 0.09;
-  const outer = size - inset;
+function circle(ctx: Ctx, x: number, y: number, size: number) {
   ctx.beginPath();
-  ctx.moveTo(x + middle, y);
-  ctx.bezierCurveTo(x + outer, y, x + size, y + inset, x + size, y + middle);
-  ctx.bezierCurveTo(x + size, y + outer, x + outer, y + size, x + middle, y + size);
-  ctx.bezierCurveTo(x + inset, y + size, x, y + outer, x, y + middle);
-  ctx.bezierCurveTo(x, y + inset, x + inset, y, x + middle, y);
+  ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
   ctx.closePath();
 }
 
 function drawAvatar(ctx: Ctx, img: Img, x: number, y: number, size: number, background: string) {
-  squircle(ctx, x, y, size);
+  circle(ctx, x, y, size);
   if (img) {
     ctx.save();
     ctx.clip();
@@ -124,7 +117,6 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   const success = v("--success", "#1e9e5a");
   const px = (name: string, fallback: number) => parseFloat(v(name, "")) || fallback;
   const rLg = Math.min(px("--radius-lg", 24), 28);
-  const rSm = Math.min(px("--radius-sm", 14), 18);
 
   const m = document.createElement("canvas").getContext("2d")!;
   const width = (text: string, f: string) => {
@@ -160,8 +152,9 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     r.business.logo ? loadImage(r.business.logo) : Promise.resolve(null),
   ]);
   const imagesFor = new WeakMap<Ctx, Map<string, Img>>();
-  // Match the item preview mask used by the app.
-  const squircle = new Path2D("M50 0C91 0 100 9 100 50S91 100 50 100 0 91 0 50 9 0 50 0Z");
+  // Match the round item preview used by the app.
+  const roundMask = new Path2D();
+  roundMask.arc(50, 50, 50, 0, Math.PI * 2);
   const people = r.people;
   const pages: { ops: ((ctx: Ctx) => void)[]; sources: Set<string>; label?: string }[] = [];
   let pageLabel: string | undefined;
@@ -249,7 +242,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     ctx.save();
     ctx.translate(x, top);
     ctx.scale(size / 100, size / 100);
-    ctx.clip(squircle);
+    ctx.clip(roundMask);
     const photo = item.image ? imagesFor.get(ctx)?.get(item.image) : null;
     if (photo) {
       drawCover(ctx, photo, 0, 0, 100, 100);
@@ -273,13 +266,13 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     const where = [r.date, r.hours].join(" · ");
     ops.push((ctx) => {
       const size = 44;
-      if (logo) cover(ctx, logo, G, t, size, size, rSm);
+      if (logo) cover(ctx, logo, G, t, size, size, size / 2);
       else {
         const g = ctx.createLinearGradient(0, t, 0, t + size);
         g.addColorStop(0, "#3a3a3a");
         g.addColorStop(1, "#0e0e0e");
         ctx.fillStyle = accent === "#0a0a0a" ? g : accent;
-        rr(ctx, G, t, size, size, rSm);
+        rr(ctx, G, t, size, size, size / 2);
         ctx.fill();
         ctx.textBaseline = "middle";
         text(ctx, initials(r.business.name), G + size / 2, t + size / 2 + 0.5, font(16, 500), onAccent, "center");
@@ -357,7 +350,7 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
     const tiles = [
       { label: "Items sold", value: String(round(items)), note: `${r.sold.length} ${r.sold.length === 1 ? "kind" : "kinds"}` },
       { label: "Average sale", value: fmt(avg), note: r.peak && r.sales.count > 1 ? `Busiest at ${r.peak.hour}` : "per sale" },
-      { label: "Expenses", value: fmt(r.tillExpenses + r.pocketExpenses), note: `${r.expenses.length} logged` },
+      { label: "Expenses", value: fmt(r.tillExpenses + r.pocketExpenses + r.otherExpenses), note: `${r.expenses.length} logged` },
     ];
     const gap = 10;
     const tw = (CARD - gap * 2) / 3;
@@ -434,36 +427,46 @@ export async function reportImagePages(r: ShiftReport, fmt: Format, extraPages =
   }
 
   /* ---------- stock ---------- */
-  const stockRowHeight = (s: ShiftReport["stock"][number]) => s.counted !== undefined && round(s.counted - s.expected) ? 70 : 52;
+  // Each item: what's left, how it started and moved, then any hand-made changes.
+  const stockNotes = (s: ShiftReport["stock"][number]) => {
+    const shown = s.changes.length > 6 ? s.changes.slice(0, 5) : s.changes;
+    const more = s.changes.length - shown.length;
+    return [...(s.origin ? [s.origin] : []), ...shown, ...(more ? [`${more} more changes`] : [])];
+  };
+  const stockOff = (s: ShiftReport["stock"][number]) => s.counted !== undefined ? round(s.counted - s.expected) : 0;
+  const stockRowHeight = (s: ShiftReport["stock"][number]) => 52 + stockNotes(s).length * 19 + (stockOff(s) ? 18 : 0);
   for (const [part, group] of sections(r.stock, stockRowHeight, 10)) {
-    const rows = group.map((s) => {
-      const left = s.counted ?? s.expected;
-      const off = s.counted !== undefined ? round(s.counted - s.expected) : 0;
-      return { s, left, off };
-    });
-    const heights = rows.map((x) => (x.off ? 70 : 52));
+    const heights = group.map(stockRowHeight);
     card(heights.reduce((a, b) => a + b, 0) - 10, (ctx, top) => {
       let ty = top;
-      rows.forEach(({ s, left, off }, i) => {
+      group.forEach((s, i) => {
         const start = L + 44;
+        const left = s.counted ?? s.expected;
+        const off = stockOff(s);
+        if (i) divider(ctx, ty - 10);
         itemPreview(ctx, s, L, ty, 34);
         text(ctx, fit(s.name, font(15, 500), 196), start, ty, font(15, 500), ink);
         text(ctx, `${unitText(left, s.unit)} left`, R, ty + 1, font(14), ink2, "right");
-        text(ctx, `Opened ${round(s.start)} · Used ${round(s.used)}`, start, ty + 23, font(12.5), ink2);
+        text(ctx, fit(stockRowText(s), font(12.5), R - start), start, ty + 23, font(12.5), ink2);
+        let ly = ty + 43;
+        for (const note of stockNotes(s)) {
+          text(ctx, fit(note, font(12.5), R - start), start, ly, font(12.5), ink2);
+          ly += 19;
+        }
         if (off) {
-          dot(ctx, start, ty + 48, dangerDot);
+          dot(ctx, start, ly + 7, dangerDot);
           text(
             ctx,
             off < 0 ? `${unitText(-off, s.unit)} missing` : `${unitText(off, s.unit)} more than expected`,
             start + 16,
-            ty + 41,
+            ly,
             font(13.5),
             off < 0 ? danger : ink2,
           );
         }
         ty += heights[i];
       });
-    }, part ? "Stock · continued" : "Stock", "left of what you opened with", group.map((s) => s.image));
+    }, part ? "Stock · continued" : "Stock", undefined, group.map((s) => s.image));
   }
 
   /* ---------- the drawer, step by step ---------- */
@@ -696,9 +699,9 @@ export async function leaderboardImage(report: LeaderboardShare): Promise<Blob> 
   glow(W / 2, 0, W * 0.72, 196, "#244992");
 
   if (logo) {
-    cover(ctx, logo, G, 22, 38, 38, 10);
+    cover(ctx, logo, G, 22, 38, 38, 19);
   } else {
-    box(G, 22, 38, 38, 10, color("--accent", "#0a0a0a"));
+    box(G, 22, 38, 38, 19, color("--accent", "#0a0a0a"));
     text(initials(report.business.name), G + 19, 41, 14, 600, color("--on-accent", "#fff"), 32, "center");
   }
   text(report.business.name, G + 50, 41, 17, 600, palette.ink, CARD - 50);

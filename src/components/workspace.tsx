@@ -10,13 +10,14 @@ import { SettingsScreen, type SettingsPage, type EditorProps } from "./settings"
 import { RecipesScreen, type RecipesPage } from "./recipes";
 import { ScheduleScreen } from "./schedule";
 import { LeaderboardPage } from "./leaderboard";
+import { ProfilePage } from "./profile";
 import { captureScreen, HistoryScreen, restoreScreen, useScreenHistory } from "./screen-history";
 import { Account, AccountLinkError, AccountSwitcher, Setup, type AccountEntry } from "./account";
 import { BusinessMark, BusinessSwitcher, initialsOf } from "./businesses";
 import { LoadingScreen } from "./loading-screen";
 import { Onboarding } from "./onboarding";
 import { OfflineBanner, SyncBanner, ReviewCommand } from "./register-banners";
-import { buzz, CelebrateProvider, ConfirmSheet, FacesProvider, facesOf, Notice, PhotoProvider, PinProvider, ProofProvider, Toast } from "./ui";
+import { buzz, CelebrateProvider, ConfirmSheet, FacesProvider, facesOf, Notice, PhotoProvider, PinProvider, ProfileLinkProvider, ProofProvider, Toast } from "./ui";
 import { installRejects, onReject } from "@/lib/reject";
 import { blobToDataUrl, compressPhoto, dataUrlToBlob } from "@/lib/photo";
 import { accountSession, accountsEnabled, api, authClient, authForUser, checkSavedLogin, forgetAccount, loadBookingRecords, parseKey, proofBlob, registerKey, rememberAccount, RequestFailure, savedAccounts, uploadImage, type SavedAccount } from "@/lib/client";
@@ -44,11 +45,13 @@ import { matchCode, readInviteCode, readJoinCode, SHIFT_CODE, TEAM_CODE } from "
 import { friendlyError } from "@/lib/errors";
 import { demoAction, demoBootstrap, DEMO, type Opening, type OwnerAction } from "@/lib/demo";
 import type { SplitInput } from "@/lib/domain";
-import { prepareOffline } from "@/lib/service-worker";
+import { offlineProblem, prepareOffline } from "@/lib/service-worker";
 import { LoginExpired, loginDeadline } from "@/lib/login-session";
-import { commandBase, digest, exitsRegister } from "@/lib/offline-command";
-import { privateCommandPhotos } from "@/lib/booth-photos";
+import { commandBase, commandBookingIds, digest, exitsRegister } from "@/lib/offline-command";
+import { documentCommandPhotos, privateCommandPhotos } from "@/lib/booth-photos";
 import { isOnShift } from "@/lib/team";
+import { staffDetailsDone } from "@/lib/staff-details";
+import { StaffDetailsPrompt } from "./staff-details";
 import type { MenuCategoryChange } from "@/lib/menu-categories";
 import type { BookingRecordKind, BookingRecords, CartLine, ExpenseInput, RegisterResponse, RegisterState, Tender } from "@/lib/types";
 
@@ -66,7 +69,8 @@ type Screen =
   | { tab: "sales"; focus?: SalesFocus }
   | { tab: "schedule"; leaderboard?: boolean; shared?: { bookingId: string | null } }
   | { tab: "settings"; page?: SettingsPage }
-  | { tab: "recipes"; page?: RecipesPage };
+  | { tab: "recipes"; page?: RecipesPage }
+  | { tab: "profile"; memberId: string };
 
 const SELL: Screen = { tab: "sell" };
 
@@ -84,6 +88,7 @@ function isTabHome(screen: Screen) {
     case "sell":
       return true;
     case "add-business":
+    case "profile":
       return false;
   }
 }
@@ -103,6 +108,7 @@ function screenName(screen?: Screen) {
   if (screen.tab === "schedule") return screen.leaderboard ? "leaderboard" : "shifts";
   if (screen.tab === "shift") return screen.openingId ? "open till" : "till";
   if (screen.tab === "add-business") return "add a business";
+  if (screen.tab === "profile") return "profile";
   return screen.tab === "sell" ? "selling" : "sales";
 }
 type UndoNotice = {
@@ -187,9 +193,10 @@ async function syncRegister(
         let data: RegisterResponse;
         try {
           for (const [id, photo] of Object.entries(first.photos ?? {})) {
-            const proof = privateCommandPhotos(first.request.command.action);
+            const command = first.request.command;
+            const proof = privateCommandPhotos(command.action, command);
             const blob = dataUrlToBlob(photo);
-            const address = await uploadImage(accountBusiness, blob, proof, first.request.command.action === "profile", id);
+            const address = await uploadImage(accountBusiness, blob, proof, command.action === "profile", id, documentCommandPhotos(command.action, command));
             if (proof) await saveDownload(key, current.business!.id, address, blob);
           }
           data = await api(accountBusiness, { action: "offlineCommand", request: first.request, approval: first.approval });
@@ -613,7 +620,7 @@ export function Workspace() {
     if (!state?.business) return;
     let alive = true;
     void prepareOffline(publicPhotoPaths).then((value) => {
-      if (alive) setReady(value);
+      if (alive) setReady(value === "ready");
     });
     return () => {
       alive = false;
@@ -739,10 +746,10 @@ export function Workspace() {
       void flush();
       return;
     }
-    if ((input.action === "open" || input.action === "reopen") && !(await prepareOffline()))
-      throw Error(
-        "Could not prepare offline storage. Reload while online and try again.",
-      );
+    if (input.action === "open" || input.action === "reopen") {
+      const offline = await prepareOffline();
+      if (offline !== "ready") throw Error(offlineProblem(offline));
+    }
     const exitsBusiness = input.action === "leaveTeam" || input.action === "deleteBusiness";
     const remainingBusinesses = await locked("write-" + key, async () => {
       await syncRegister(key);
@@ -824,12 +831,12 @@ export function Workspace() {
       show(key, await saveCart(key, next, state.cart)),
     );
   }
-  async function sell(tender: Tender, received: number, discountId?: string, proofs?: string[], parts?: SplitInput[]) {
+  async function sell(tender: Tender, received: number, discountIds?: string[], proofs?: string[], parts?: SplitInput[]) {
     if (!state || !key) throw Error("Register unavailable.");
     setPending(true);
     try {
       const result = await locked("write-" + key, () =>
-        checkout(key, tender, received, state.cart, discountId, proofs, state.shift?.menuVersion ?? "opening", parts),
+        checkout(key, tender, received, state.cart, discountIds, proofs, state.shift?.menuVersion ?? "opening", parts),
       );
       show(key, result.state);
       void flush();
@@ -855,8 +862,8 @@ export function Workspace() {
       void flush();
       return;
     }
-    if (!(await prepareOffline()))
-      throw Error("Could not prepare offline storage. Reload while online and try again.");
+    const offline = await prepareOffline();
+    if (offline !== "ready") throw Error(offlineProblem(offline));
     await locked("write-" + key, async () => {
       await syncRegister(key);
       await locked("sync-" + key, async () => {
@@ -871,25 +878,15 @@ export function Workspace() {
       });
     });
   }
-  async function updateExpense(shiftId: string, id: string, input: ExpenseInput) {
+  async function updateExpense(id: string, input: ExpenseInput) {
     if (!key) throw Error("Register unavailable.");
-    if (state?.shift?.id === shiftId && !state.closingShiftId && !state.shift.closedAt) {
-      await locked("write-" + key, async () => show(key, await editExpense(key, id, input)));
-      void flush();
-      return false;
-    }
-    await owner({ action: "editExpense", shiftId, expenseId: id, changes: input });
-    return true;
+    await locked("write-" + key, async () => show(key, await editExpense(key, id, input)));
+    void flush();
   }
-  async function unexpense(shiftId: string, id: string) {
+  async function unexpense(id: string) {
     if (!key) throw Error("Register unavailable.");
-    if (state?.shift?.id === shiftId && !state.closingShiftId && !state.shift.closedAt) {
-      await locked("write-" + key, async () => show(key, await removeExpense(key, id)));
-      void flush();
-      return false;
-    }
-    await owner({ action: "unexpense", shiftId, expenseId: id });
-    return true;
+    await locked("write-" + key, async () => show(key, await removeExpense(key, id)));
+    void flush();
   }
   async function available(id: string, out: boolean) {
     if (!key) throw Error("Register unavailable.");
@@ -921,6 +918,10 @@ export function Workspace() {
   const showOnboarding = Boolean(userId && state?.business && state.me?.owner && state.onboardingComplete === false &&
     deferredOnboarding !== userId && !(current.tab === "schedule" && current.shared) &&
     !bootError && current.tab !== "add-business");
+  const myPlace = state?.me && [...(state.team ?? []), ...(state.teamRoster ?? [])].find((m) => m.id === state.me!.memberId);
+  // Someone who joined a team fills in their staff details. The business's creator doesn't need to.
+  const askStaffDetails = Boolean(userId && state?.business && myPlace && !myPlace.primaryOwner &&
+    !staffDetailsDone(state.me!.details) && !showOnboarding && !bootError && !(current.tab === "schedule" && current.shared));
   const faces = state ? facesOf(state) : { byId: {}, byName: {} };
   const business = state?.business;
   const queued = state?.pending ?? [];
@@ -1057,6 +1058,12 @@ export function Workspace() {
     void flush();
   }
 
+  async function refreshSales() {
+    // A background sync may already be running; wait for it, then pull everything in fresh.
+    while (syncBusy.current) await new Promise((done) => setTimeout(done, 150));
+    await flush(true);
+  }
+
   function refreshConnection() {
     const connected = navigator.onLine;
     setOnline(connected);
@@ -1154,7 +1161,12 @@ export function Workspace() {
           page = <Setup adding onSave={addBusiness} onSignOut={back} />;
           break;
         case "schedule":
-          page = screen.leaderboard ? <LeaderboardPage state={state} demo={demo} onBack={back} /> : (
+          page = screen.leaderboard ? (
+            <LeaderboardPage
+              state={state} demo={demo} onBack={back} onProfile={(memberId) => open({ tab: "profile", memberId })}
+              onSales={onSales} onLoadBookingRecords={demo ? undefined : bookingRecords}
+            />
+          ) : (
             <ScheduleScreen
               state={state} online={online} demo={demo} sharedSchedule={screen.shared ?? null}
               onAction={owner} onSaved={setToast} onSales={onSales}
@@ -1167,6 +1179,7 @@ export function Workspace() {
                 open(SELL);
               }}
               onLeaderboard={() => open({ tab: "schedule", leaderboard: true })}
+              editor={canManageRecipes ? editor : undefined}
             />
           );
           break;
@@ -1181,6 +1194,17 @@ export function Workspace() {
               onAction={owner} onSignIn={openLogin} onSignOut={() => setConfirmSignOut(true)}
               onBusinesses={() => setSwitching(entry.id)}
               onAccounts={!demo && accountsEnabled ? () => setPickingAccount(true) : undefined}
+              onProfile={(memberId) => open({ tab: "profile", memberId })}
+            />
+          );
+          break;
+        case "profile":
+          page = (
+            <ProfilePage
+              state={state} demo={demo} memberId={screen.memberId}
+              onBack={back} backLabel={backLabel}
+              onAction={owner} onSaved={setToast}
+              onShifts={() => go("schedule")}
             />
           );
           break;
@@ -1198,7 +1222,7 @@ export function Workspace() {
           break;
         case "sales":
           page = (
-            <SalesScreen state={state} online={online} onReverse={reverse} onSell={() => go("sell")} onRefresh={() => flush(true)}
+            <SalesScreen state={state} online={online} onReverse={reverse} onRefresh={refreshSales} onSell={() => go("sell")}
               focus={screen.focus ?? null} onBack={screen.focus && previous ? back : undefined} backLabel={backLabel} />
           );
           break;
@@ -1225,6 +1249,7 @@ export function Workspace() {
               onSell={previous?.tab === "sell" ? back : () => go("sell")}
               sellLabel={previous?.tab === "sell" ? "Back to selling" : "Go to Sell"}
               onGoMenu={canManageRecipes ? () => open({ tab: "recipes", page: "menu" }) : undefined}
+              editor={canManageRecipes ? editor : undefined}
             />
           );
           break;
@@ -1253,6 +1278,7 @@ export function Workspace() {
     <CelebrateProvider>
     <PhotoProvider value={upload}>
       <FacesProvider value={faces}>
+    <ProfileLinkProvider value={state?.me ? (memberId) => navigation.open({ tab: "profile", memberId }, { from: navigation.current.id }) : undefined}>
     <ProofProvider value={loadProof}>
     <PinProvider key={key} hint={demo ? "The demo PIN is 1234." : undefined}>
       {business && !showOnboarding && (
@@ -1297,8 +1323,8 @@ export function Workspace() {
             const data = await api(registerKey(parseKey(key).userId, review.request.businessId), { action: "bootstrap", deviceId: review.request.deviceId, till: review.request.till });
             if (!data.me?.owner || data.business?.id !== review.request.businessId) throw Error("Only the business owner can resolve this change.");
             const command = review.request.command;
-            const bookingId = (command.booking as { id?: string } | undefined)?.id ?? command.bookingId;
-            const latest = commandBase(String(command.action), data.business, data.menu, data.organizers ?? [], data.bookings?.find((b) => b.id === bookingId));
+            const latest = commandBase(String(command.action), data.business, data.menu, data.organizers ?? [],
+              commandBookingIds(command).map((id) => data.bookings?.find((b) => b.id === id)));
             if (latest === undefined) throw Error("Reopen the affected record to review the latest version.");
             return { before: await digest(latest), latest, saved: command };
           }} onRetry={async (pin, before) => {
@@ -1427,6 +1453,18 @@ export function Workspace() {
         </Activity>
       )}
       {accountSheets}
+      {askStaffDetails && userId && state?.me && business && (
+        <StaffDetailsPrompt
+          key={userId + ":" + business.id}
+          userId={userId}
+          businessId={business.id}
+          timeZone={business.timeZone}
+          name={state.me.name}
+          details={state.me.details}
+          onSave={(input) => owner({ action: "profile", ...input })}
+          onSaved={setToast}
+        />
+      )}
       {account && !demo && (
         <Account
           onDismiss={() => setAccount(false)}
@@ -1440,6 +1478,7 @@ export function Workspace() {
       )}
     </PinProvider>
     </ProofProvider>
+    </ProfileLinkProvider>
       </FacesProvider>
     </PhotoProvider>
     </CelebrateProvider>

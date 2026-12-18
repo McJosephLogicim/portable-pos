@@ -5,8 +5,17 @@
   gap: 12px;
 }
 
+.tillDrawerWrap {
+  container-type: inline-size;
+}
+
+/*
+ * The total never wraps. --chars is its length: the mascot gives up room for a long
+ * amount (down to 104px), then the amount shrinks to fit the column left of it.
+ */
 .tillDrawer {
-  --drawer-popo-size: clamp(142px, 47vw, 212px);
+  --amount-room: calc(var(--chars, 6) * 0.5 * 32px + 30px);
+  --drawer-popo-size: clamp(104px, min(47vw, 100cqi - 25px - var(--amount-room)), 212px);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -25,12 +34,12 @@
 .tillDrawer .tillDrawerTotal {
   position: relative;
   z-index: 1;
+  container-type: inline-size;
 }
 
 .tillDrawer .tillDrawerTotal :global(.big-num) {
-  font-size: clamp(34px, 10.3vw, 40px);
-  white-space: normal;
-  overflow-wrap: anywhere;
+  font-size: clamp(18px, calc((100cqi - 30px) / (var(--chars, 6) * 0.5)), 40px);
+  white-space: nowrap;
 }
 
 .editFloat {
@@ -217,7 +226,7 @@
 .checklistPhoto img {
   width: 100%;
   height: 100%;
-  mask: var(--item-squircle) center / 100% 100% no-repeat;
+  mask: var(--item-circle) center / 100% 100% no-repeat;
   object-fit: cover;
 }
 
@@ -359,7 +368,111 @@
   border-top: 1px solid var(--line);
 }
 
+/* Amounts line up in one column; a row's chevron sits in its own gutter at the edge, like Sales. */
 .moneyRows :global(.list-row) {
+  position: relative;
   min-height: 48px;
   padding-block: 8px;
+  padding-inline-end: 26px;
+}
+
+.moneyRows :global(.chev) {
+  position: absolute;
+  inset-inline-end: 0;
+}
+
+/* An opened part of the bulk shift edit: sits under its row, with the row's divider left out. */
+.bulkPart {
+  padding: 2px 0 16px;
+}
+:global(.card-list) > .bulkPart {
+  border-top: 0;
+}
+.bulkPart :global(.list-row) {
+  min-height: 52px;
+  padding: 6px 0;
+}
+
+.selectSuggest {
+  justify-self: start;
+  align-self: flex-start;
+  max-width: 100%;
+  min-width: 0;
+  margin: -4px 0 4px 2px;
+}
+.selectSuggest > svg {
+  flex: none;
+}
+/* "Add 2 more" and "shifts" stay whole; a long event name gives way with an ellipsis.
+   The full name is on the shift sheet and in Edit's Organizer and event. */
+.selectSuggestText {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+}
+.selectSuggestText > span {
+  flex: none;
+}
+.selectSuggestText > :global(.ellipsis) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.bulkChange {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+/* "4 shifts" and Select, just above the list they act on. */
+.listHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  margin: -4px 0 -6px;
+  padding-left: 8px;
+}
+.listHead :global(.select-toggle) {
+  margin-right: -6px;
+}
+
+.tillDrawer h1 {
+  font-weight: inherit;
+}
+
+.cashOnHand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+}
+
+.cashOnHand > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+.cashOnHand :global(.tile-num) {
+  font-variant-numeric: tabular-nums;
+}
+
+.stockState {
+  justify-content: flex-end;
+}
+
+.tileButton {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* Change and Take off beside a choice in the menu bulk edit, tight enough for 320px. */
+.choiceActions {
+  flex: none;
+  margin-right: -10px;
+}
+.choiceActions :global(.btn) {
+  padding: 0 10px;
 }

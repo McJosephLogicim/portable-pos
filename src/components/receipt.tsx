@@ -6,6 +6,7 @@ import type { Business, Sale, Shift } from "@/lib/types";
 import { ItemPreview } from "./item-preview";
 import { errorText, Money, Sheet, useProof, usePin } from "./ui";
 import { blocked } from "@/lib/reject";
+import { saleDiscounts } from "@/lib/domain";
 import { PaymentMethodIcon } from "./payment-method-icon";
 import styles from "./receipt.module.css";
 
@@ -189,7 +190,7 @@ export function ReceiptBody({
       </ul>
       <hr />
       <dl className="stack gap-8">
-        {sale.discount && (
+        {saleDiscounts(sale).length > 0 && (
           <>
             <div className="kv">
               <dt>Subtotal</dt>
@@ -197,16 +198,18 @@ export function ReceiptBody({
                 <Money value={sale.subtotal} currency={currency} />
               </dd>
             </div>
-            <div className="kv">
-              <dt>{sale.discount.name}</dt>
-              <dd>
-                <Money
-                  value={-sale.discount.amount}
-                  currency={currency}
-                  sign
-                />
-              </dd>
-            </div>
+            {saleDiscounts(sale).map((discount) => (
+              <div className="kv" key={discount.id}>
+                <dt>{discount.name}</dt>
+                <dd>
+                  <Money
+                    value={-discount.amount}
+                    currency={currency}
+                    sign
+                  />
+                </dd>
+              </div>
+            ))}
           </>
         )}
         <div className="kv" style={{ alignItems: "baseline" }}>

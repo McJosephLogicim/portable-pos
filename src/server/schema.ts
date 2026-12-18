@@ -26,8 +26,10 @@ import type {
   ReceiptLine,
   Sale,
   Settings,
+  StaffDetails,
   ShiftSettings,
   Tender,
+  StockOrigin,
   StockSet,
 } from "../lib/types";
 
@@ -58,8 +60,11 @@ export const businesses = register
     // Null until the owner saves settings; read as the defaults for the currency.
     settings: jsonb().$type<Settings>(),
     organizers: jsonb().$type<Organizer[]>().default([]).notNull(),
+    // The team's open /i/ link: anyone who opens it and signs in joins as a team member.
+    // Null while the link is off. Replacing it makes the old link stop working.
+    teamInviteCode: text("team_invite_code"),
     createdAt: date("created_at").defaultNow().notNull(),
-  }, (t) => [index().on(t.ownerId)])
+  }, (t) => [index().on(t.ownerId), uniqueIndex("businesses_team_invite_code").on(t.teamInviteCode)])
   .enableRLS();
 
 export const shifts = register
@@ -84,6 +89,8 @@ export const shifts = register
       // Null for shifts opened before settings existed (cash, QR and card).
       settings: jsonb().$type<ShiftSettings>(),
       stock: jsonb().$type<Record<string, number>>(),
+      // How each opening amount was set, and which shift's closing counts carried over.
+      stockOrigin: jsonb("stock_origin").$type<StockOrigin>(),
       bookingId: uuid("booking_id"),
       checklist: jsonb().$type<string[]>(),
       closingStock: jsonb("closing_stock").$type<Record<string, number>>(),
@@ -121,7 +128,9 @@ export const sales = register
       createdAt: date("created_at").notNull(),
       lines: jsonb().$type<ReceiptLine[]>().notNull(),
       subtotal: money("subtotal"),
+      // Receipts from before discounts could stack. New receipts use discounts.
       discount: jsonb().$type<NonNullable<Sale["discount"]>>(),
+      discounts: jsonb().$type<NonNullable<Sale["discounts"]>>(),
       total: money("total").notNull(),
       tender: text().$type<Tender>().notNull(),
       payment: jsonb().$type<Sale["payment"]>(),
@@ -171,7 +180,7 @@ export const expenses = register
       createdAt: date("created_at").notNull(),
       label: text().notNull(),
       amount: money("amount").notNull(),
-      source: text().$type<"till" | "pocket">().notNull(),
+      source: text().$type<"till" | "pocket" | "other">().notNull(),
       deduction: jsonb().$type<NonNullable<Expense["deduction"]>>(),
       by: text(),
       voidedAt: date("voided_at"),
@@ -199,8 +208,12 @@ export const members = register
       roles: jsonb().$type<Role[]>().notNull(),
       rate: money("rate").default(0).notNull(),
       owner: boolean().default(false).notNull(),
+      // Name, photo and details of a joined person are copies of their profile (see profiles),
+      // kept the same on every business by database triggers. Saving them here updates the profile.
       // A profile photo, shown on shifts, leaderboards and shift reports.
       photo: text(),
+      // Staff records the person fills in after joining. Owners and the person only.
+      details: jsonb().$type<StaffDetails>(),
       createdAt: date("created_at").defaultNow().notNull(),
     },
     (t) => [
@@ -211,6 +224,22 @@ export const members = register
       uniqueIndex("members_invite_code").on(t.inviteCode),
     ],
   )
+  .enableRLS();
+
+/**
+ * One profile per account: name, photo and staff details, the same on every business.
+ * Triggers (0024_shared_profile.sql) copy it into each members row the account has.
+ */
+export const profiles = register
+  .table("profiles", {
+    userId: uuid("user_id").primaryKey(),
+    name: text().notNull(),
+    photo: text(),
+    details: jsonb().$type<StaffDetails>(),
+    // True once the person typed their name. Until then an owner's name for their invite wins.
+    named: boolean().default(false).notNull(),
+    updatedAt: date("updated_at").defaultNow().notNull(),
+  })
   .enableRLS();
 
 /** Scheduled shifts: when and where people work, and what the slot costs. */
@@ -247,15 +276,19 @@ export const images = register
     "images",
     {
       id: uuid().primaryKey(),
-      businessId: uuid("business_id")
-        .references(() => businesses.id)
-        .notNull(),
+      // Null for a profile photo or ID whose business was deleted: it belongs to the person.
+      businessId: uuid("business_id").references(() => businesses.id),
       type: text().notNull(),
       data: bytes().notNull(),
       // Proof photos are only served to people on the business.
       private: boolean().default(false).notNull(),
+      // ID documents: served only to this member and the business owners.
+      memberId: uuid("member_id"),
+      // Profile photos and ID documents belong to the account, so every business shows them.
+      // ID documents are served only to this person and the owners of a business they're on.
+      userId: uuid("user_id"),
       createdAt: date("created_at").notNull(),
     },
-    (t) => [index().on(t.businessId)],
+    (t) => [index().on(t.businessId), index().on(t.userId)],
   )
   .enableRLS();

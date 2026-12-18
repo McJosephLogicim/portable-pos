@@ -1,3 +1,4 @@
+import { withCurrentShiftStockNames } from "../lib/stock-names";
 import { reversalPublicKey } from "./pin";
 import { and, asc, between, desc, eq, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, sum } from "drizzle-orm";
 import { legacyStockUses } from "../lib/domain";
@@ -37,6 +38,7 @@ export function presentShift(
     countedCash: row.countedCash ?? undefined,
     difference: row.difference ?? undefined,
     ...(row.stock ? { stock: row.stock } : {}),
+    ...(row.stockOrigin ? { stockOrigin: row.stockOrigin } : {}),
     ...(row.bookingId ? { bookingId: row.bookingId } : {}),
     ...(row.checklist ? { checklist: row.checklist } : {}),
     ...(row.closingStock ? { closingStock: row.closingStock } : {}),
@@ -56,7 +58,7 @@ export function presentShift(
 /** Keep the saved id for Undo, but a deleted booking is no longer a link. */
 export async function tillBooking(tx: Transaction, shift: Pick<typeof shifts.$inferSelect, "businessId" | "bookingId">) {
   if (!shift.bookingId) return;
-  const [booking] = await tx.select({ id: bookings.id, staff: bookings.staff }).from(bookings)
+  const [booking] = await tx.select({ id: bookings.id, staff: bookings.staff, rent: bookings.rent }).from(bookings)
     .where(and(eq(bookings.businessId, shift.businessId), eq(bookings.id, shift.bookingId)));
   return booking;
 }
@@ -102,11 +104,12 @@ function closedShift(row: typeof shifts.$inferSelect, currency: string) {
 }
 
 export function presentSale(row: typeof sales.$inferSelect): Sale {
-  const { subtotal, discount, payment, proofs, splits, ...rest } = row;
+  const { subtotal, discount, discounts, payment, proofs, splits, ...rest } = row;
+  const taken = discounts ?? (discount ? [discount] : []);
   return {
     ...rest,
     subtotal: subtotal ?? row.total,
-    ...(discount ? { discount } : {}),
+    ...(taken.length ? { discounts: taken } : {}),
     payment: payment ?? legacyPayment(row.tender),
     createdAt: new Date(row.createdAt).toISOString(),
     reversedAt: row.reversedAt
@@ -348,6 +351,7 @@ export async function snapshot(
   const plan = {
     me,
     faces,
+    ...(me.owner && business.teamInviteCode ? { teamLink: business.teamInviteCode } : {}),
     team: me.owner
       ? (await tx.select().from(members).where(eq(members.businessId, business.id)))
           .map((member) => presentMember(member, business.ownerId))
@@ -405,12 +409,12 @@ export async function snapshot(
     ...plan,
     business: { id, name, currency, timeZone, settings },
     menu: me.owner ? menu : withoutMenuCosts(menu),
-    shift: active ? presentShift(active, currency) : null,
+    shift: active ? withCurrentShiftStockNames(presentShift(active, currency), menu, settings?.stockItems) : null,
     offlineReversalKey: await reversalPublicKey(tx, business),
     soldOut: active?.soldOut ?? [],
     recoveryTillIds,
     shifts: recent.map((row) =>
-      row.closedAt ? closedShift(row, currency) : presentShift(row, currency),
+      row.closedAt ? closedShift(row, currency) : withCurrentShiftStockNames(presentShift(row, currency), menu, settings?.stockItems),
     ),
     expenses: recent.length
       ? (

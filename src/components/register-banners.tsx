@@ -74,7 +74,7 @@ export function ReviewCommand({ event, online, onRetry, onDiscard, onCompare }: 
   const [error, setError] = useState("");
   const [comparison, compare] = useState<Awaited<ReturnType<typeof onCompare>>>();
   const withPin = usePin();
-  const canReplace = ["settings", "menu", "booking", "deleteBooking", "organizers"].includes(String(event.request.command.action))
+  const canReplace = ["settings", "menu", "booking", "deleteBooking", "editBookings", "deleteBookings", "organizers"].includes(String(event.request.command.action))
     && event.failure?.includes("edited this business");
   return <div className="card card-pad stack gap-8">
     <strong>Review saved change</strong>

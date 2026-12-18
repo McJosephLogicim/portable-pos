@@ -110,6 +110,8 @@ test("profit counts rent through logged expenses only and keeps the sales incent
   assert.equal(hit.net, 800000 - 150000 - 130000 - 40000 - 8500);
   const seen = redactBooking({ ...staffed, sales: 1, expenses: 8500 }, asBea);
   assert.equal(seen.rent, undefined);
+  assert.equal(redactBooking({ ...staffed, rent: 150000 }, asBea).rentDue, true);
+  assert.equal(redactBooking({ ...staffed, rent: 0 }, asBea).rentDue, false);
   assert.equal(seen.sales, undefined);
   assert.equal(seen.expenses, undefined);
   assert.equal(seen.staff[0].salary, 70000);
@@ -203,6 +205,64 @@ test("leaving a team frees future seats and preserves other business access", {
   assert.ok(after.team!.every((m) => m.id !== memberId && m.id !== coOwnerRow.id));
   assert.equal(after.bookings!.find((b) => b.id === pastId)?.staff[0].memberId, memberId);
   assert.deepEqual(after.bookings!.find((b) => b.id === futureId)?.staff, []);
+});
+
+test("the open team link joins anyone as a team member until an owner replaces or turns it off", {
+  skip: !process.env.POS_TEST_DATABASE_URL && "Set POS_TEST_DATABASE_URL to a migrated local test database.",
+}, async () => {
+  process.env.DATABASE_URL = process.env.POS_TEST_DATABASE_URL;
+  const ownerUser = { id: randomUUID(), email: "boss@example.com" };
+  const coOwner = { id: randomUUID() };
+  const ana = { id: randomUUID(), email: "ana.reyes@example.com" };
+  const ben = { id: randomUUID() };
+  const invitedByEmail = { id: randomUUID(), email: "cara@example.com" };
+  const pin = "4321";
+  const setup = await runCommand(ownerUser, { action: "setup", name: "Open link stall", currency: "PHP", timeZone: "UTC", pin });
+  const businessId = setup.business!.id;
+  assert.equal(setup.teamLink, undefined);
+
+  // A co-owner can manage the link; a team member can't.
+  const coInvite = await runCommand(ownerUser, { action: "invite", name: "Co", email: "", rate: 0, pin });
+  const coRow = coInvite.team!.find((m) => m.name === "Co")!;
+  await runCommand(coOwner, { action: "acceptInvite", code: coRow.inviteCode });
+  await runCommand(ownerUser, { action: "member", memberId: coRow.id, name: "Co", rate: 0, owner: true, pin });
+  const on = await runCommand({ ...coOwner, businessId }, { action: "teamLink", on: true, pin });
+  const code = on.teamLink!;
+  assert.ok(readInviteCode(code));
+  assert.equal((await runCommand(ownerUser, { action: "bootstrap" })).teamLink, code);
+
+  const preview = await invitePreview(code);
+  assert.equal(preview?.business.name, "Open link stall");
+  assert.equal(preview?.invite?.name, undefined);
+  assert.equal(preview?.invite?.owner, false);
+
+  // Anyone who opens it joins, as a team member, and the link keeps working.
+  const joined = await runCommand(ana, { action: "acceptInvite", code });
+  assert.equal(joined.business?.id, businessId);
+  assert.equal(joined.me?.owner, false);
+  assert.equal(joined.me?.name, "Ana Reyes");
+  assert.equal(joined.teamLink, undefined);
+  await assert.rejects(runCommand({ ...ana, businessId }, { action: "teamLink", on: true, pin }), { status: 400 });
+  await runCommand(ben, { action: "acceptInvite", code });
+  // Someone already on the team just lands in it.
+  await runCommand(ana, { action: "acceptInvite", code });
+  // A pending invite for the same email is claimed, keeping the owner's name and pay.
+  await runCommand(ownerUser, { action: "invite", name: "Cara", email: "cara@example.com", rate: 50000, pin });
+  await runCommand(invitedByEmail, { action: "acceptInvite", code });
+  const team = (await runCommand(ownerUser, { action: "bootstrap" })).team!;
+  assert.equal(team.filter((m) => m.name === "Ana Reyes").length, 1);
+  assert.ok(team.some((m) => m.name === "New teammate" && m.joined && !m.owner));
+  assert.ok(team.some((m) => m.name === "Cara" && m.joined && m.rate === 50000 && !m.owner));
+
+  // Replacing it kills the old link; turning it off kills the new one.
+  const replaced = (await runCommand(ownerUser, { action: "teamLink", on: true, pin })).teamLink!;
+  assert.notEqual(replaced, code);
+  await assert.rejects(runCommand({ id: randomUUID() }, { action: "acceptInvite", code }), { status: 404 });
+  assert.equal(await invitePreview(code), null);
+  const off = await runCommand(ownerUser, { action: "teamLink", on: false, pin });
+  assert.equal(off.teamLink, undefined);
+  await assert.rejects(runCommand({ id: randomUUID() }, { action: "acceptInvite", code: replaced }), { status: 404 });
+  await assert.rejects(runCommand(ownerUser, { action: "teamLink", on: true, pin: "9999" }), /Incorrect owner PIN/);
 });
 
 test("only the primary owner can delete a business with a valid PIN and closed tills", {
@@ -445,7 +505,7 @@ test(
     assert.ok(await readProof(ownerUser, proofId));
     assert.equal(await readProof({ id: randomUUID() }, proofId), null);
 
-    // Profile photos: anyone sets their own, only the owner sets someone else's.
+    // Profile photos: everyone sets only their own; not even the owner sets someone else's.
     const face = await saveImage(beaUser, "image/jpeg", photo, false, true);
     assert.match(face, /^\/api\/images\//);
     snap = await bea({ action: "profile", photo: face });
@@ -454,8 +514,8 @@ test(
     assert.equal(snap.me!.name, "Bea Santos");
     assert.equal(snap.me!.photo, face);
     await assert.rejects(bea({ action: "profile", memberId: ownerMe.memberId, photo: face }), { status: 403 });
-    snap = await o({ action: "profile", memberId: asBea.me!.memberId, photo: null, pin });
-    assert.equal(snap.team!.find((m) => m.id === asBea.me!.memberId)!.photo, undefined);
+    await assert.rejects(o({ action: "profile", memberId: asBea.me!.memberId, photo: null, pin }), { status: 403 });
+    assert.equal((await o({ action: "bootstrap" })).team!.find((m) => m.id === asBea.me!.memberId)!.photo, face);
     snap = await o({ action: "profile", photo: url });
     assert.equal(snap.faces![ownerMe.memberId], url);
 
@@ -548,8 +608,11 @@ test(
       const asBeaAtNight = (input: object) => runCommand({ ...beaUser, businessId: second }, input);
       const originalOwner = resent.team!.find((m) => m.id === resent.me!.memberId)!;
       assert.equal(originalOwner.primaryOwner, true);
+      // Once she joined, the team shows the name from her profile, not the one on her invite.
+      const joinedBea = (await night({ action: "bootstrap" })).team!.find((m) => m.id === pendingBea.id)!;
+      assert.equal(joinedBea.name, "Bea Santos");
       const promote = {
-        action: "member", memberId: pendingBea.id, name: pendingBea.name, rate: pendingBea.rate, owner: true, pin: "9999",
+        action: "member", memberId: pendingBea.id, name: joinedBea.name, rate: pendingBea.rate, owner: true, pin: "9999",
       };
       await assert.rejects(night({ ...promote, pin: "0000" }), /PIN/);
       await assert.rejects(asBeaAtNight(promote), /Only the owner/);
@@ -591,3 +654,26 @@ test(
     });
   },
 );
+
+test("the owner changes or deletes several shifts at once; started shifts keep their times", () => {
+  const second: Booking = { ...booking, id: "k2", startsAt: "2026-12-06T02:00:00.000Z", endsAt: "2026-12-06T10:00:00.000Z" };
+  const two: Plan = { ...plan, bookings: [booking, second] };
+  const later2 = (b: Booking) => ({ ...b, startsAt: b.startsAt.replace("T02", "T03"), quota: 900000 });
+  assert.throws(() => applyPlan(two, asBea, { action: "editBookings", bookings: [later2(booking)] }, later), /owner/);
+  const edited = applyPlan(two, asOwner, { action: "editBookings", bookings: [later2(booking), later2(second)] }, later);
+  assert.deepEqual(edited.bookings.map((b) => [b.startsAt, b.quota]), [
+    ["2026-12-05T03:00:00.000Z", 900000],
+    ["2026-12-06T03:00:00.000Z", 900000],
+  ]);
+  // Once the first shift started, its time stays; its money can still change.
+  const during = Date.parse(booking.startsAt) + 1;
+  assert.throws(() => applyPlan(two, asOwner, { action: "editBookings", bookings: [later2(booking)] }, during), /started/);
+  const fixed = applyPlan(two, asOwner, { action: "editBookings", bookings: [{ ...booking, quota: 1 }] }, during);
+  assert.equal(fixed.bookings[0].quota, 1);
+  assert.throws(() => applyPlan(two, asOwner, { action: "editBookings", bookings: [{ ...booking, id: "gone" }] }, later), /removed/);
+  assert.throws(() => applyPlan(two, asOwner, { action: "editBookings", bookings: [{ ...booking, seats: 1, staff: [
+    { memberId: "b", name: "Bea", role: "cashier" }, { memberId: "p", name: "Paolo", role: "server" },
+  ] }] }, later), /seats/);
+  assert.deepEqual(applyPlan(two, asOwner, { action: "deleteBookings", bookingIds: ["k", "k2"] }, later).bookings, []);
+  assert.throws(() => applyPlan(two, asOwner, { action: "deleteBookings", bookingIds: ["k", "nope"] }, later), /removed/);
+});

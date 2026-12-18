@@ -39,7 +39,6 @@ export function BusinessMark({
       style={{
         width: size,
         height: size,
-        borderRadius: Math.round(size * 0.3),
         fontSize: Math.round(size * 0.35),
         ...(brand && !logo ? brandColors(brand, ink) : {}),
         ...(logo ? { background: "var(--surface)" } : {}),

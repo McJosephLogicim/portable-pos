@@ -124,12 +124,20 @@ async function post(
       signal: controller.signal,
     });
     const text = await response.text();
+    let data;
     try {
-      return { response, data: JSON.parse(text) };
+      data = JSON.parse(text);
     } catch {
-      return { response, data: null };
+      data = null;
     }
+    // A failed reply that isn't ours (a paused or broken host) is an outage, not a refusal.
+    if (!response.ok && !data)
+      throw new Error("The POS server isn't responding right now. Try again in a few minutes.", {
+        cause: response.status,
+      });
+    return { response, data };
   } catch (error) {
+    if (!controller.signal.aborted && error instanceof Error && typeof error.cause === "number") throw error;
     throw new Error(
       controller.signal.aborted
         ? "The server took too long to respond. Try again."
@@ -207,10 +215,10 @@ async function registerRequest<T extends { sales: Sale[] }>(
 }
 
 /** Upload a photo and return the address it is served from. Proofs stay private. */
-export async function uploadImage(key: string, photo: Blob, proof = false, face = false, id?: string): Promise<string> {
+export async function uploadImage(key: string, photo: Blob, proof = false, face = false, id?: string, document = false): Promise<string> {
   const { headers } = await sessionFor(key, "add photos");
   const { response, data } = await post(
-    "/api/images?" + new URLSearchParams({ ...(proof && { proof: "1" }), ...(face && { face: "1" }), ...(id && { id }) }),
+    "/api/images?" + new URLSearchParams({ ...(proof && { proof: "1" }), ...(face && { face: "1" }), ...(id && { id }), ...(document && { document: "1" }) }),
     { headers: { "Content-Type": photo.type, ...headers }, body: photo },
     30_000,
     "Couldn't upload the photo. Check your connection and try again.",

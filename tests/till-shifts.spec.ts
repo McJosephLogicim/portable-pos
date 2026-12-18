@@ -261,7 +261,7 @@ test("Opening and closing tills can review stock, with expenses available after 
     await options.getByRole("option", { name: "Bea Santos Member" }).click();
     await expect(teammates).toHaveValue("Bea Santos");
   };
-  const logExpense = async (label: string, amount: string, source: "cash" | "gcash" | "team", within: Page | Locator = page) => {
+  const logExpense = async (label: string, amount: string, source: "cash" | "gcash" | "team" | "other", within: Page | Locator = page) => {
     const add = within.getByRole("region", { name: "Expenses" }).getByRole("button", { name: "Add", exact: true });
     await expect(add).toHaveAttribute("aria-haspopup", "dialog");
     await add.click();
@@ -270,7 +270,13 @@ test("Opening and closing tills can review stock, with expenses available after 
     await form.getByRole("combobox", { name: "What for" }).fill(label);
     await form.getByRole("textbox", { name: "Amount" }).fill(amount);
     if (source === "team") await pickPayer(form);
-    else if (source === "gcash") {
+    else if (source === "other") {
+      // Nothing to pick: no payment method or teammate dropdown.
+      await form.getByRole("button", { name: "Other", exact: true }).click();
+      await expect(form.getByRole("button", { name: "Other", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(form.getByRole("combobox", { name: "Payment method" })).toHaveCount(0);
+      await expect(form.getByRole("combobox", { name: "Teammate" })).toHaveCount(0);
+    } else if (source === "gcash") {
       const method = form.getByRole("combobox", { name: "Payment method", exact: true });
       await method.fill("Not a payment method");
       await method.press("Escape");
@@ -346,6 +352,10 @@ test("Opening and closing tills can review stock, with expenses available after 
   await expect(drawer.getByText("₱74.50", { exact: true })).toBeVisible();
   await logExpense("Rent", "10", "cash", closing);
   await expect(drawer.getByText("₱64.50", { exact: true })).toBeVisible();
+  // Other is a cost with no source, so the drawer and pay-back amounts don't move.
+  await logExpense("Booth decor", "40", "other", closing);
+  await expect(closing.getByRole("button", { name: /^Booth decor.*40/ })).toContainText("Other");
+  await expect(drawer.getByText("₱64.50", { exact: true })).toBeVisible();
   await closing.getByRole("button", { name: /^Ice packs/ }).click();
   await pickPayer(edit);
   await edit.getByRole("button", { name: "Save changes" }).click();
@@ -364,6 +374,7 @@ test("Opening and closing tills can review stock, with expenses available after 
   await page.getByRole("menuitem", { name: "View as text", exact: true }).click();
   await expect(report.locator("pre")).toContainText("Rent");
   await expect(report.locator("pre")).toContainText("Ice packs");
+  await expect(report.locator("pre")).toContainText("Booth decor");
   await expect(report.locator("pre")).toContainText("from till · GCash");
   await expect(report.locator("pre")).toContainText("Pay back Bea Santos ₱25.50");
   await expect(report.locator("pre")).not.toContainText("Closing fare");
@@ -414,6 +425,18 @@ test("an open till can add and correct stock and float, then share each payment 
   await stockSection.getByRole("button", { name: /Paper cups/ }).click();
   await expect(stock.getByRole("button", { name: "Set total" })).toHaveAttribute("aria-pressed", "true");
   await expect(stock.getByLabel("New count")).toHaveValue("8");
+  // The sheet lists what happened to this item on the shift.
+  await expect(stock.getByText("Added", { exact: true })).toBeVisible();
+  await expect(stock.getByText("+8", { exact: true })).toBeVisible();
+  await stock.getByRole("button", { name: "Remove", exact: true }).click();
+  await stock.getByLabel("Quantity to remove").fill("9");
+  await expect(stock.getByRole("button", { name: "Save changes" })).toHaveAttribute("data-blocked", "Only 8 pieces on hand.");
+  await stock.getByLabel("Quantity to remove").fill("1");
+  await stock.getByRole("button", { name: "Save changes" }).click();
+  await expect(stock).toBeHidden();
+  await stockSection.getByRole("button", { name: /Paper cups/ }).click();
+  await expect(stock.getByText("Removed", { exact: true })).toBeVisible();
+  await expect(stock.getByLabel("New count")).toHaveValue("7");
   await stock.getByLabel("New count").fill("5");
   await stock.getByRole("button", { name: "Save changes" }).click();
   await expect(stock).toBeHidden();
@@ -478,7 +501,8 @@ test("an open till can add and correct stock and float, then share each payment 
   await expect(text).toContainText("Cash ₱0 − ₱50 = −₱50");
   expect((await text.innerText()).match(/^Cash ₱0 − ₱50 = −₱50$/gm)).toHaveLength(1);
   await expect(text.getByText("− ₱50", { exact: true })).toHaveCSS("color", red);
-  await expect(text).toContainText("Paper cups 8 / 0 / 5");
+  await expect(text).toContainText("Paper cups: Started 0 pieces · +8 added · −1 removed · −2 set by hand · 0 sold · 5 pieces left");
+  await expect(text).toContainText("· −1 removed · Ana Cruz");
   await expect(text).toContainText("= Expected ₱2,950");
   await expect(text).toContainText("CASH ADDED (included in float)");
   await expect(text).toContainText("₱50 · From team · Bea Santos");
@@ -758,7 +782,7 @@ test("Blue Halo raises first place and can jump to your row on a narrow screen",
   await expect(crown).toBeVisible();
   await expect.poll(() => crown.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   for (const photo of [top.nth(0), top.nth(1), myRank, jump].map((element) => element.locator(".avatar img"))) {
-    await expect(photo.locator("..")).toHaveCSS("mask-image", /svg/);
+    await expect(photo.locator("..")).toHaveCSS("border-radius", "50%");
     await expect(photo).toHaveCSS("object-fit", "cover");
     await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalHeight)).toBe(240);
     const size = await photo.boundingBox();
@@ -767,7 +791,7 @@ test("Blue Halo raises first place and can jump to your row on a narrow screen",
   await expect(top.nth(0)).not.toContainText("Profit");
   await top.nth(0).getByRole("button", { name: "View rank 1 details for Mika Reyes" }).click();
   const rankDetails = page.getByRole("dialog", { name: "Mika Reyes" });
-  await expect(rankDetails.getByText("Profit ₱43,000")).toBeVisible();
+  await expect(rankDetails.getByRole("region", { name: "Totals" })).toContainText(/Profit.*₱43,000/);
   await rankDetails.getByRole("button", { name: "Close", exact: true }).click();
   await expect(rankDetails).toBeHidden();
 
@@ -793,6 +817,36 @@ test("Blue Halo displays quotas and shifts for team members", async ({ page }) =
   await expect(podium).toHaveAccessibleDescription("Ranked by quotas hit, then shifts worked");
   await expect(podium.getByText("1 quota hit", { exact: true })).toHaveCount(3);
   await expect(page.getByRole("main")).not.toContainText(/₱|Profit|Loss/);
+});
+
+test("Leaderboard tells events apart by organizer and ranks single shifts", async ({ page }) => {
+  await page.goto(process.env.POS_TEST_APP_URL ?? "http://localhost:3000");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await page.getByRole("button", { name: "Shifts", exact: true }).click();
+  await page.getByRole("button", { name: "Leaderboard", exact: true }).click();
+  await page.getByRole("combobox", { name: "Date range" }).selectOption("all");
+  await page.getByRole("combobox", { name: "Leaderboard category" }).selectOption("event");
+
+  const podium = page.getByRole("list", { name: "Top ranks" });
+  await expect(podium.getByRole("listitem").filter({ hasText: "BGC Night Market" })).toContainText("Mercato Centrale");
+  await expect(podium.locator(`[class*="categoryIcon"]`).first()).toHaveCSS("border-radius", "50%");
+  await podium.getByRole("button", { name: "View rank 1 details for Legazpi Sunday Market" }).click();
+  const event = page.getByRole("dialog", { name: "Legazpi Sunday Market", exact: true });
+  await expect(event.getByRole("region", { name: "Totals" })).toContainText(/Organizer\s*Weekend Market Co\./);
+  await event.getByRole("button", { name: /Nov|Dec/ }).last().click();
+  const nested = page.getByRole("dialog", { name: "Legazpi Sunday Market", exact: true }).last();
+  await expect(nested.getByText("People · 2", { exact: true })).toBeVisible();
+  await nested.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(event.getByRole("region", { name: "Totals" })).toBeVisible();
+  await event.getByRole("button", { name: "Close", exact: true }).click();
+
+  await page.getByRole("combobox", { name: "Leaderboard category" }).selectOption("shift");
+  await podium.getByRole("button", { name: /View rank 1 details/ }).click();
+  const shift = page.getByRole("dialog", { name: "Legazpi Sunday Market", exact: true });
+  await expect(shift).toContainText(/Organizer\s*Weekend Market Co\./);
+  await expect(shift).toContainText("Rank 1");
+  await expect(shift.getByRole("region", { name: "Money" })).toContainText(/Sales\s*₱9,420/);
+  await expect(shift.getByText("Paolo Reyes", { exact: true })).toBeVisible();
 });
 
 test("The Shifts header keeps Add when selecting a day with no shifts", async ({ page }) => {
@@ -826,13 +880,13 @@ test("The Till Shifts sheet offers both Add actions in the empty state", async (
   await page.getByRole("menuitem", { name: "Add a shift" }).click();
   const single = page.getByRole("dialog", { name: "New shift", exact: true });
   await expect(single).toBeVisible();
-  await expect(single.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
+  await expect(single.getByRole("textbox", { name: /rent/i })).toBeVisible();
   await single.getByRole("button", { name: "Close" }).click();
   await add.click();
   await page.getByRole("menuitem", { name: "Add bulk" }).click();
   const bulk = page.getByRole("dialog", { name: "Add many shifts", exact: true });
   await expect(bulk).toBeVisible();
-  await expect(bulk.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
+  await expect(bulk.getByRole("textbox", { name: /rent/i })).toBeVisible();
 });
 
 test("Back from Sales restores the item sheet, then each underlying shift view", async ({ page }) => {
@@ -895,7 +949,7 @@ test("Shift profitability opens the sales and expenses behind its totals", async
   await expect(shift.locator(".list-row").filter({ hasText: /^(Profit|Loss)/ })).toContainText(php(Math.abs(espresso.price - 5000)));
   await (await shiftMenu(shift)).getByRole("menuitem", { name: "Edit", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit shift", exact: true });
-  await expect(edit.getByRole("textbox", { name: /rent/i })).toHaveCount(0);
+  await expect(edit.getByRole("textbox", { name: /rent/i })).toBeVisible();
   await edit.getByRole("button", { name: "Close", exact: true }).click();
 
   const payment = shift.getByRole("region", { name: "By payment" });
@@ -922,6 +976,12 @@ test("Shift profitability opens the sales and expenses behind its totals", async
   await expect(sales.getByText(php(espresso.price), { exact: true })).toHaveCount(2);
   await sales.getByRole("button", { name: "Close", exact: true }).click();
 
+  const salariesRow = shift.getByRole("button", { name: /^Salaries/ });
+  await salariesRow.click();
+  const salariesSheet = page.getByRole("dialog", { name: "Salaries", exact: true });
+  await expect(salariesSheet.getByText("No one on this shift")).toBeVisible();
+  await salariesSheet.getByRole("button", { name: "Close", exact: true }).click();
+
   const expensesRow = shift.getByRole("button", { name: /Expenses.*₱50/ });
   await expect(expensesRow).toHaveCSS("box-shadow", "none");
   await expensesRow.click();
@@ -929,6 +989,48 @@ test("Shift profitability opens the sales and expenses behind its totals", async
   await expect(expenses.getByText("Ice packs")).toBeVisible();
   await expect(expenses.getByText("Delivery fare")).toBeVisible();
   await expect(expenses.getByText(/Wrong expense|Other shift expense/)).toHaveCount(0);
+
+  // The owner can still fix an expense after the till closed, with the PIN.
+  await expenses.getByRole("button", { name: /^Ice packs/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit expense", exact: true });
+  await editor.getByRole("textbox", { name: "Amount" }).fill("45");
+  await editor.getByRole("button", { name: "Save changes", exact: true }).click();
+  const pin = page.getByRole("dialog", { name: "Owner PIN", exact: true });
+  for (const digit of "1234") await pin.getByRole("button", { name: digit, exact: true }).click();
+  await pin.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(expenses.getByRole("button", { name: /^Ice packs.*₱45/ })).toBeVisible();
+  await expenses.getByRole("button", { name: /^Delivery fare/ }).click();
+  await editor.getByRole("button", { name: "Remove expense" }).click();
+  // The PIN entered a moment ago still covers this.
+  await page.getByRole("dialog", { name: "Remove expense?" }).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(expenses.getByText("Delivery fare")).toHaveCount(0);
   await expenses.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(shift.getByRole("button", { name: /Expenses.*₱45/ })).toBeVisible();
+  // Amounts share one column: the chevron sits in its own gutter, not beside the number.
+  const amountRight = (row: Locator) => row.locator(":scope > :not(svg)").last().evaluate((node) => Math.round(node.getBoundingClientRect().right));
+  const salaries = shift.locator(".list-row").filter({ hasText: /^Salaries/ });
+  const spent = shift.getByRole("button", { name: /Expenses.*₱45/ });
+  expect(await amountRight(spent)).toBe(await amountRight(salaries));
   await expect(shift).toBeVisible();
+});
+
+test("an owner can fix and remove expenses from the shift sheet while the shift is live", async ({ page }) => {
+  await seedTill(page, true, "current", { linked: true, withExpenses: true });
+  await page.getByRole("button", { name: "Till", exact: true }).click();
+  await page.getByRole("button", { name: /Selling for Atrium/ }).click();
+  const shift = page.getByRole("dialog", { name: /^Atrium/ });
+  await shift.getByRole("button", { name: /Expenses.*₱50/ }).click();
+  const expenses = page.getByRole("dialog", { name: "Expenses", exact: true });
+  await expect(expenses.getByText("Other shift expense")).toBeVisible();
+  await expenses.getByRole("button", { name: /^Other shift expense/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit expense", exact: true });
+  await editor.getByRole("textbox", { name: "Amount" }).fill("70");
+  await editor.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(expenses.getByRole("button", { name: /^Other shift expense.*₱70/ })).toBeVisible();
+  await expenses.getByRole("button", { name: /^Other shift expense/ }).click();
+  await editor.getByRole("button", { name: "Remove expense" }).click();
+  await page.getByRole("dialog", { name: "Remove expense?" }).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(expenses.getByText("Other shift expense")).toHaveCount(0);
 });

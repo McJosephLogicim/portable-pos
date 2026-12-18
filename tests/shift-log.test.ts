@@ -139,7 +139,7 @@ test("menu items use stock items, sales draw them down, and closing reports the 
     "Eunice",
     "SALES ₱1,680 (2 sales)",
     "GCash ₱480",
-    "Strawberry pack 28 / 8 / 19 packs (-1 vs expected)",
+    "Strawberry pack: Started 28 packs · 8 sold · 19 packs left (-1 vs expected)",
     "Lalamove ₱110 (paid by Eunice Cruz)",
     "= Expected ₱1,170",
     "Cash on hand ₱1,175 (₱5 over)",

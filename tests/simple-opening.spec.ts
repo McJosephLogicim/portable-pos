@@ -29,6 +29,8 @@ async function closedTill(page: Page, mode: "simple" | "advanced" = "simple", re
           }
           state.shifts = handoff ? [{
             ...state.shift!,
+            // Stock carries over within the same organizer and event.
+            bookingId: "opening-before",
             closedAt: new Date(Date.now() - 3600000).toISOString(),
             closingStock: { milk: 0, pitcher: 2 },
             settings: { ...state.shift!.settings, stockItems: [
@@ -47,7 +49,10 @@ async function closedTill(page: Page, mode: "simple" | "advanced" = "simple", re
             startsAt: new Date(Date.now() - 3600000).toISOString(),
             endsAt: new Date(Date.now() + 7200000).toISOString(),
             staff: state.me ? [{ memberId: state.me.memberId, name: state.me.name, role: "cashier" }] : [],
-          }] : [];
+          }, ...(handoff ? [{
+            ...booking, id: "opening-before", place: { name: "Opening test" }, event: null, organizer: null, staff: [],
+            startsAt: new Date(Date.now() - 86400000).toISOString(), endsAt: new Date(Date.now() - 80000000).toISOString(),
+          }] : [])] : [];
           state.sales = [];
           state.pending = [];
           store.put(state, "demo-register-v2");

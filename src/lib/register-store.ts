@@ -1,4 +1,5 @@
-import { commandBase, commandLabel, digest, exitsRegister, offlineActions, prepareCommandPhotos, type CommandEvent, type LocalAction, type OfflineRequest } from "./offline-command";
+import { commandBase, commandBookingIds, commandLabel, digest, exitsRegister, offlineActions, prepareCommandPhotos, type CommandEvent, type LocalAction, type OfflineRequest } from "./offline-command";
+import { sourceMatches } from "./expense-source";
 import { isOnShift, ownerPlanActions } from "./team";
 import { checkStock, lastClosedShift, makeSale, type SplitInput, openingStockModel, priceLines, stockLeft, totalLines } from "./domain";
 import { defaultSettings, legacyPayment, legacyShiftSettings } from "./settings";
@@ -295,15 +296,16 @@ export async function queueCommand(key: string, action: LocalAction) {
   const input = action.action === "close" ? { ...action, shiftId: action.shiftId ?? initial.shift?.id } : action;
   const { pin, ...body } = { pin: undefined as string | undefined, ...input };
   const scope = business.id + ":" + initial.deviceId;
-  const previous = input.action === "open" ? lastClosedShift(initial.shifts) : undefined;
+  const previous = input.action === "open"
+    ? lastClosedShift(initial.shifts, initial.bookings, initial.bookings?.find((b) => b.id === input.bookingId))
+    : undefined;
   // Keep the quantities the phone sold against, even if another till closes before sync.
   const commandBody = input.action === "open" && previous
     ? { ...body, stock: { ...openingStockModel(initial.menu, business.settings.stockItems, previous).carried, ...input.stock } }
     : body;
   const { value: command, photos } = await prepareCommandPhotos(commandBody, scope);
-  const bookingId = action.action === "booking" ? action.booking.id : action.action === "deleteBooking" ? action.bookingId : undefined;
   const base = commandBase(action.action, business, initial.menu, initial.organizers ?? [],
-    bookingId ? initial.bookings?.find((b) => b.id === bookingId) : undefined);
+    commandBookingIds(action).map((id) => initial.bookings?.find((b) => b.id === id)));
   const request: OfflineRequest = {
     id: crypto.randomUUID(), at: new Date().toISOString(), businessId: business.id, memberId: me.memberId,
     deviceId: initial.deviceId, till: initial.shift?.id ?? null, command,
@@ -518,9 +520,11 @@ export function saveStockCount(key: string, shiftId: string, id: string, change:
     const checked = adjustTillCount(shift, current.sales, catalog, change);
     const item = tillStockItems(checked, catalog).find((entry) => entry.id === change.stockId)!;
     const amount = change.addition ? round(change.amount - (change.previous ?? 0)) : change.amount;
-    if (change.addition && amount <= 0) throw Error("Enter a positive quantity to add.");
+    if (change.addition && !amount) throw Error("Enter a quantity to add or remove.");
+    const by = current.me?.name?.trim().slice(0, 80);
     const event: StockCountEvent = { id, shiftId, type: "stockCount", at: new Date().toISOString(),
-      item: { id: item.id, name: item.name, unit: item.unit }, amount, previous: change.previous, addition: Boolean(change.addition) };
+      item: { id: item.id, name: item.name, unit: item.unit }, amount, previous: change.previous, addition: Boolean(change.addition),
+      ...(by ? { by } : {}) };
     const next = applyStockCount(shift, event, catalog);
     return { ...current, shift: next, shifts: current.shifts.map((s) => s.id === shiftId ? next : s), pending: [...current.pending, event] };
   });
@@ -648,7 +652,7 @@ export async function checkout(
   tender: Tender,
   received: number,
   expectedCart?: CartLine[],
-  discountId?: string,
+  discountIds?: string[],
   proofs?: string[],
   expectedMenuVersion?: string,
   parts?: SplitInput[],
@@ -675,7 +679,7 @@ export async function checkout(
       cart: current.cart,
       soldOut: current.soldOut,
       tender,
-      discountId,
+      discountIds,
       received,
       parts,
       createdAt: new Date().toISOString(),
@@ -733,7 +737,7 @@ function expenseChanges({ label, amount, source, deduction }: ExpenseInput): Exp
   if (!cleanLabel) throw new Error("Say what the money was for.");
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 2_147_483_647)
     throw new Error("Enter how much was spent.");
-  if (deduction && (deduction.kind === "member") !== (source === "pocket"))
+  if (!sourceMatches(source, deduction))
     throw new Error("Choose where the expense was paid from.");
   return { label: cleanLabel, amount, source, ...(deduction !== undefined ? { deduction } : {}) };
 }

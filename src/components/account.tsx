@@ -110,7 +110,7 @@ function InviteCard({ data }: { data: LinkPreview }) {
       {invite && (
         <p className={styles.sentence}>
           {invite.invitedBy ? <strong>{invite.invitedBy}</strong> : "The owner"} invited you to join
-          as <strong>{invite.name}</strong>{invite.owner ? ", with owner access" : ""}.
+          {invite.name ? <> as <strong>{invite.name}</strong>{invite.owner ? ", with owner access" : ""}.</> : " the team."}
         </p>
       )}
     </section>
@@ -605,8 +605,8 @@ export function Account(props: AccountProps) {
       {preview.state === "gone" && (
         <section className={styles.card} aria-labelledby="account-title">
           <div className={styles.head}>
-            <h1 id="account-title" className={styles.title}>This invite was used</h1>
-            <p className={styles.lede}>If you joined with it, sign in. If not, ask the owner for a new link.</p>
+            <h1 id="account-title" className={styles.title}>This invite link no longer works</h1>
+            <p className={styles.lede}>If you already joined, sign in. If not, ask the owner for a new link.</p>
           </div>
         </section>
       )}

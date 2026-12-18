@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { newInviteCode } from "../lib/join-link";
 import { applyPlan, bookingIds, checkOpenShiftRoster, PlanError, type PlanCommand } from "../lib/team";
 import type { Booking, BusinessSummary, Me, Member } from "../lib/types";
 import type { Transaction } from "./db";
 import { RegisterError } from "./errors";
-import { bookings, businesses, members, shifts } from "./schema";
+import { bookings, businesses, members, profiles, shifts } from "./schema";
 
 /** The signed-in person. Email is set only once Supabase has confirmed it. */
 export interface Actor {
@@ -29,10 +30,11 @@ export function presentMember(row: MemberRow, primaryOwnerId: string): Member {
     joined: Boolean(row.userId),
     ...(!row.userId && row.inviteCode ? { inviteCode: row.inviteCode } : {}),
     ...(row.photo ? { photo: row.photo } : {}),
+    ...(row.details ? { details: row.details } : {}),
   };
 }
 export function presentMe(row: MemberRow): Me {
-  return { memberId: row.id, name: row.name, roles: row.roles, owner: row.owner, rate: row.rate, ...(row.photo ? { photo: row.photo } : {}) };
+  return { memberId: row.id, name: row.name, roles: row.roles, owner: row.owner, rate: row.rate, ...(row.photo ? { photo: row.photo } : {}), ...(row.details ? { details: row.details } : {}) };
 }
 export function presentBooking(row: typeof bookings.$inferSelect): Booking {
   return {
@@ -73,11 +75,14 @@ async function claimInvites(tx: Transaction, actor: Actor) {
 
 /**
  * Join the team whose invite link this person opened. The link is the secret, so any signed-in
- * account can use it, once. Someone already on that team keeps the link unused for its person.
+ * account can use it. A person's own invite works once. The team's open link works for anyone
+ * until an owner turns it off or replaces it, and joins them as a team member, never an owner.
+ * Someone already on that team just lands in it, and a person's own invite stays unused.
  */
 export async function acceptInvite(tx: Transaction, actor: Actor, code: string) {
   const [row] = await tx.select().from(members).where(eq(members.inviteCode, code)).for("update");
-  if (!row || row.userId) throw new RegisterError(404, "This invite link was used or removed. Ask the owner for a new one.");
+  if (!row) return joinByTeamLink(tx, actor, code);
+  if (row.userId) throw new RegisterError(404, "This invite link was used or removed. Ask the owner for a new one.");
   const [already] = await tx
     .select({ id: members.id })
     .from(members)
@@ -98,6 +103,40 @@ export async function acceptInvite(tx: Transaction, actor: Actor, code: string) 
       .where(eq(members.id, row.id));
   }
   actor.businessId = row.businessId;
+}
+
+async function joinByTeamLink(tx: Transaction, actor: Actor, code: string) {
+  const [business] = await tx.select().from(businesses).where(eq(businesses.teamInviteCode, code)).for("update");
+  if (!business) throw new RegisterError(404, "This team link was turned off or replaced. Ask the owner for the new one.");
+  actor.businessId = business.id;
+  const team = await tx.select().from(members).where(eq(members.businessId, business.id));
+  if (team.some((m) => m.userId === actor.id)) return;
+  const email = actor.email?.trim().toLowerCase() ?? "";
+  // An invite waiting for this email is theirs, with the name and pay the owner set.
+  const invited = email && team.find((m) => !m.userId && m.email.toLowerCase() === email);
+  if (invited) {
+    await tx.update(members).set({ userId: actor.id, inviteCode: null }).where(eq(members.id, invited.id));
+    return;
+  }
+  if (team.length >= 100) throw new RegisterError(409, "This team is full. Ask the owner to make room.");
+  const emailTaken = email && team.some((m) => m.email.toLowerCase() === email);
+  await tx.insert(members).values({
+    id: crypto.randomUUID(),
+    businessId: business.id,
+    userId: actor.id,
+    email: emailTaken ? "" : email,
+    // A starting name from their email. They put their real name in with their staff details.
+    name: actor.email ? ownerName(actor) : "New teammate",
+    roles: ["cashier", "server"],
+    owner: false,
+  });
+}
+
+/** Turn the team's open link on with a fresh code, or off. Either way the old link stops working. */
+export async function setTeamLink(tx: Transaction, businessId: string, on: boolean) {
+  const teamInviteCode = on ? newInviteCode() : null;
+  await tx.update(businesses).set({ teamInviteCode }).where(eq(businesses.id, businessId));
+  return teamInviteCode;
 }
 
 /** Owners get a team row on each business they own, so they can work shifts. */
@@ -173,6 +212,7 @@ export async function resolveAccess(
       )
       .orderBy(asc(businesses.createdAt), asc(businesses.id))
       .limit(1);
+    const [profile] = owned ? await tx.select().from(profiles).where(eq(profiles.userId, actor.id)) : [];
     if (owned)
       member = {
         id: "owner",
@@ -180,9 +220,10 @@ export async function resolveAccess(
         userId: actor.id,
         email: actor.email ?? "",
         inviteCode: null,
-        name: ownerName(actor),
+        name: profile?.name ?? ownerName(actor),
         roles: ["cashier", "server"],
-        photo: null,
+        photo: profile?.photo ?? null,
+        details: profile?.details ?? null,
         rate: 0,
         owner: true,
         createdAt: owned.createdAt,
@@ -242,7 +283,7 @@ export async function runPlan(
   let after;
   try {
     after = applyPlan(before, me, cmd, Date.now(), inviteId);
-    if (["booking", "deleteBooking", "assign", "leave", "leaveTeam", "removeMember"].includes(cmd.action)) {
+    if (["booking", "deleteBooking", "editBookings", "deleteBookings", "assign", "leave", "leaveTeam", "removeMember"].includes(cmd.action)) {
       const openBookings = await tx.select({ id: bookings.id, staff: bookings.staff }).from(shifts)
         .innerJoin(bookings, and(eq(bookings.id, shifts.bookingId), eq(bookings.businessId, shifts.businessId)))
         .where(and(eq(shifts.businessId, business.id), isNull(shifts.closedAt), ids.length ? inArray(bookings.id, ids) : undefined));

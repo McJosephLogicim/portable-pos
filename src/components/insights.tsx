@@ -3,12 +3,15 @@
 import { useMemo, useState, type ReactElement } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { itemPhotos } from "@/lib/item-photos";
-import { ItemPreview, ReceiptItemPreviews } from "./item-preview";
+import { PhotoRow, ReceiptItemPreviews } from "./item-preview";
+import type { EditorProps } from "./settings";
+import { TillItemSheet, tillItemKind } from "./till-item-sheet";
 import { PaymentMethodIcon } from "./payment-method-icon";
 import { paymentAmounts } from "@/lib/report";
 import { paymentNames, salePayments, type MethodTotal } from "@/lib/domain";
 import { bestSellers, salesByHour } from "@/lib/insights";
 import type { Product, RegisterState } from "@/lib/types";
+import { ReceiptSheet } from "./receipt";
 import { ShiftRecordList, type ShiftRecordStatus } from "./shift-record-list";
 import { buzz, EmptyRow, formatMoney, Money, progressStyle, Sheet } from "./ui";
 import styles from "./operations.module.css";
@@ -68,6 +71,7 @@ export function ShiftSales({
   title,
   onAllSales,
   onSales,
+  editor,
 }: {
   state: RegisterState;
   shiftIds: string[];
@@ -76,10 +80,13 @@ export function ShiftSales({
   /** The shift's name, for the item sheet. */
   title: string;
   onAllSales: () => void;
+  /** For an owner: an item photo opens the menu item's own sheet. */
+  editor?: EditorProps;
   /** Opens the Sales tab filtered to one item in this shift. */
   onSales?: (productId: string) => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
+  const [itemSheet, setItemSheet] = useState<string | null>(null);
   const zone = state.business!.timeZone;
   const sellers = useMemo(() => bestSellers(state.sales, shiftIds), [state.sales, shiftIds]);
   const hours = useMemo(() => salesByHour(state.sales, shiftIds, zone), [state.sales, shiftIds, zone]);
@@ -97,18 +104,19 @@ export function ShiftSales({
       </div>
       <div className="card card-list">
         {sellers.slice(0, 5).map((s, i) => (
-          <button
+          <PhotoRow
             key={s.productId}
-            type="button"
-            className="list-row seller"
+            lead={<span className={"rank-num" + (i === 0 ? " first" : "")}>{i + 1}</span>}
+            name={s.name}
+            image={photos.get(s.productId)}
+            className="seller"
             aria-haspopup="dialog"
+            onPhoto={editor && tillItemKind(editor, s.productId, true) ? () => setItemSheet(s.productId) : undefined}
             onClick={() => {
               buzz.tap();
               setPicked(s.productId);
             }}
           >
-            <span className={"rank-num" + (i === 0 ? " first" : "")}>{i + 1}</span>
-            <ItemPreview name={s.name} image={photos.get(s.productId)} />
             <span className="grow stack gap-4">
               <span className="between gap-8">
                 <span className="ellipsis">{s.name}</span>
@@ -119,7 +127,7 @@ export function ShiftSales({
               </span>
               <span className="label">{formatMoney(s.revenue, currency)}</span>
             </span>
-          </button>
+          </PhotoRow>
         ))}
       </div>
       <HourChart hours={hours} currency={currency} />
@@ -133,6 +141,9 @@ export function ShiftSales({
           onClose={() => setPicked(null)}
           onSales={onSales && (() => onSales(picked))}
         />
+      )}
+      {editor && itemSheet && (
+        <TillItemSheet key={itemSheet} editor={editor} stockId={itemSheet} sold onClose={() => setItemSheet(null)} />
       )}
     </div>
   );
@@ -168,7 +179,15 @@ export function SalesSheet({
     return new Map([...new Set(sales.map((sale) => sale.shiftId))].map((id) => [id, itemPhotos(tills.get(id)?.menu ?? [])]));
   }, [sales, state.shifts, state.shift]);
   const photos = useMemo(() => itemPhotos(state.menu), [state.menu]);
+  const tills = useMemo(
+    () => new Map([...state.shifts, ...(state.shift ? [state.shift] : [])].map((till) => [till.id, till])),
+    [state.shifts, state.shift],
+  );
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = sales.find((sale) => sale.id === openId);
+  const openTill = open && tills.get(open.shiftId);
   return (
+    <>
     <Sheet
       title={title}
       onClose={onClose}
@@ -190,8 +209,11 @@ export function SalesSheet({
         hasRecords={sales.length > 0}
         empty={<EmptyRow object="salesReceipt" title="No sales yet" detail="Sales recorded for this shift will show here." />}
       >
-        {sales.map((sale) => (
-          <div key={sale.id} className="list-row sale-receipt-row">
+        {sales.map((sale) => {
+          const Row = tills.has(sale.shiftId) ? "button" : "div";
+          return (
+          <Row key={sale.id} className="list-row sale-receipt-row"
+            {...(Row === "button" ? { type: "button" as const, "aria-haspopup": "dialog" as const, onClick: () => { buzz.tap(); setOpenId(sale.id); } } : {})}>
             <ReceiptItemPreviews lines={sale.lines} photos={shiftPhotos.get(sale.shiftId)} fallbackPhotos={photos} />
             <span className="grow stack gap-4" style={{ minWidth: 0 }}>
               <span className="sale-item-names">
@@ -202,10 +224,25 @@ export function SalesSheet({
               </span>
             </span>
             <Money value={sale.total} currency={currency} />
-          </div>
-        ))}
+            {Row === "button" && <ChevronRight size={18} className="chev" aria-hidden />}
+          </Row>
+          );
+        })}
       </ShiftRecordList>
     </Sheet>
+    {open && openTill && (
+      <ReceiptSheet
+        sale={open}
+        shift={openTill}
+        business={state.business!}
+        photos={new Map([...photos, ...(shiftPhotos.get(open.shiftId) ?? [])])}
+        pending={state.pending.some((event) => event.id === open.id)}
+        canReverse={false}
+        onReverse={async () => {}}
+        onClose={() => setOpenId(null)}
+      />
+    )}
+    </>
   );
 }
 
@@ -333,6 +370,7 @@ export function ItemsSold({
   currency,
   title,
   onSales,
+  editor,
 }: {
   state: RegisterState;
   shiftIds: string[];
@@ -340,9 +378,12 @@ export function ItemsSold({
   currency: string;
   title: string;
   onSales: (productId: string) => void;
+  /** For an owner: an item photo opens the menu item's own sheet. */
+  editor?: EditorProps;
 }) {
   const [all, setAll] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
+  const [itemSheet, setItemSheet] = useState<string | null>(null);
   const sellers = useMemo(() => bestSellers(state.sales, shiftIds), [state.sales, shiftIds]);
   const shown = all ? sellers : sellers.slice(0, 5);
   const photos = itemPhotos(menu, state.menu);
@@ -354,24 +395,24 @@ export function ItemsSold({
           <EmptyRow object="itemsSold" title="No sales yet" detail="Each item adds up here as you sell." />
         )}
         {shown.map((s) => (
-          <button
+          <PhotoRow
             key={s.productId}
-            type="button"
-            className="list-row"
+            name={s.name}
+            image={photos.get(s.productId)}
             aria-haspopup="dialog"
+            onPhoto={editor && tillItemKind(editor, s.productId, true) ? () => setItemSheet(s.productId) : undefined}
             onClick={() => {
               buzz.tap();
               setPicked(s.productId);
             }}
           >
-            <ItemPreview name={s.name} image={photos.get(s.productId)} />
             <span className="grow stack">
               <span className="ellipsis">{s.name}</span>
               <span className="label">{s.quantity} sold</span>
             </span>
             <Money value={s.revenue} currency={currency} />
             <ChevronRight size={18} className="chev" />
-          </button>
+          </PhotoRow>
         ))}
         {sellers.length > 5 && (
           <button type="button" className="list-row" onClick={() => setAll(!all)} aria-expanded={all}>
@@ -393,6 +434,9 @@ export function ItemsSold({
             onSales(picked);
           }}
         />
+      )}
+      {editor && itemSheet && (
+        <TillItemSheet key={itemSheet} editor={editor} stockId={itemSheet} sold onClose={() => setItemSheet(null)} />
       )}
     </div>
   );

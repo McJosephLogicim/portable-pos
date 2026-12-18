@@ -2,9 +2,10 @@
 
 import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, CloudOff, Eye, EyeOff, ReceiptText, RefreshCw, Search, X } from "lucide-react";
+import { blocked } from "@/lib/reject";
 import type { Booking, RegisterState, Shift } from "@/lib/types";
 import { itemPhotos } from "@/lib/item-photos";
-import { paymentNames } from "@/lib/domain";
+import { discountNames, paymentNames } from "@/lib/domain";
 import { ReceiptItemPreviews } from "./item-preview";
 import { HourChart } from "./insights";
 import { bestSellers, salesByHour } from "@/lib/insights";
@@ -56,8 +57,8 @@ export function SalesScreen({
   state,
   online,
   onReverse,
-  onSell,
   onRefresh,
+  onSell,
   focus,
   onBack,
   backLabel,
@@ -65,8 +66,9 @@ export function SalesScreen({
   state: RegisterState;
   online: boolean;
   onReverse: (saleId: string, reason: string, pin: string) => Promise<void>;
+  /** Pulls in sales from this and other phones now, instead of waiting for the next sync. */
+  onRefresh: () => Promise<void>;
   onSell: () => void;
-  onRefresh: () => Promise<void> | void;
   focus: SalesFocus | null;
   onBack?: () => void;
   backLabel: string;
@@ -197,17 +199,17 @@ export function SalesScreen({
           className="round"
           aria-label="Refresh sales"
           title="Refresh sales"
-          disabled={refreshing}
-          onClick={async () => {
+          aria-busy={refreshing}
+          {...blocked(!online && "You're offline. Sales refresh when you reconnect.")}
+          onClick={() => {
+            if (refreshing) return;
             setRefreshing(true);
-            try {
-              await onRefresh();
-            } finally {
-              setRefreshing(false);
-            }
+            // Keep the spin long enough to read as a refresh, even when the sync is instant.
+            const settle = new Promise((done) => setTimeout(done, 600));
+            void Promise.all([onRefresh().catch(() => {}), settle]).finally(() => setRefreshing(false));
           }}
         >
-          <RefreshCw size={19} aria-hidden="true" className={refreshing ? "spin" : undefined} />
+          <RefreshCw size={19} aria-hidden="true" className={refreshing ? "spinning" : undefined} />
         </button>
         {state.sales.length > 0 && (
           <button
@@ -303,7 +305,7 @@ export function SalesScreen({
                     ) : null}
                     {multiDay ? day.format(when) + ", " : ""}
                     {time.format(when)} · {paymentNames(sale)}
-                    {sale.discount ? " · " + sale.discount.name : ""}
+                    {discountNames(sale) ? " · " + discountNames(sale) : ""}
                   </span>
                 </span>
                 <span className="sale-receipt-amount">

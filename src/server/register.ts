@@ -1,13 +1,13 @@
 import { readOfflineCommand } from "./offline-command";
 import { checkClosingNeeds } from "../lib/closing-needs";
 import { reopenShift, reopenShiftProblem } from "../lib/reopen-shift";
-import { commandBase, digest } from "../lib/offline-command";
+import { commandBase, commandBookingIds, digest } from "../lib/offline-command";
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { adjustTillCount } from "../lib/till-counts";
 import { checkCount } from "../lib/cash";
 import { changeMenuCategories, menuCategoryNames } from "../lib/menu-categories";
-import { changeMenuItem, checkClosing, checkOpening, mergeLeftovers, openingStockModel, rentExpenseProblem, setShiftStock, updateShiftMenu } from "../lib/domain";
+import { changeMenuItem, checkClosing, boothKey, checkOpening, mergeLeftovers, openingOrigin, openingStockModel, rentExpenseProblem, setShiftStock, updateShiftMenu } from "../lib/domain";
 import {
   currencyDigits,
   defaultSettings,
@@ -16,6 +16,8 @@ import {
 } from "../lib/settings";
 import { batchIngredientProblem, hasStockCostAmounts, pricingInCurrency, withoutMenuCosts, withoutStockCosts } from "../lib/stock";
 import { isOnShift, linkBookingProblem, normalEmail, ownerPlanActions, planActions, startProblem, walkInBooking, type PlanCommand } from "../lib/team";
+import { sourceMatches } from "../lib/expense-source";
+import { detailPhotos } from "../lib/staff-details";
 import type { RegisterResponse, StockItem } from "../lib/types";
 import { getDb, type Transaction } from "./db";
 import { ensure } from "./errors";
@@ -25,9 +27,9 @@ import { hashPin, verifyPin } from "./pin";
 import { bookings, businesses, completedOnboarding, expenses, images, members, offlineCommands, sales, shifts, syncedEvents } from "./schema";
 import { activeTill, presentExpense, presentSale, presentShift, snapshot as baseSnapshot, tillBooking } from "./snapshot";
 import { applyEvents, claimRegisterEvent, closingFigures } from "./sync";
-import { acceptInvite, listBusinesses, presentBooking, presentMe, resolveAccess, runPlan, type Actor } from "./team";
+import { acceptInvite, listBusinesses, presentBooking, presentMe, resolveAccess, runPlan, setTeamLink, type Actor } from "./team";
 
-const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", ...ownerPlanActions];
+const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", "fixExpense", "teamLink", "transferOwnership", ...ownerPlanActions];
 const pinActions = ["reverse", "close", "reopen", ...ownerActions];
 
 async function checkBoothPhotos(tx: Transaction, businessId: string, photos: string[] = []) {
@@ -49,6 +51,8 @@ async function deleteBusiness(tx: Transaction, businessId: string) {
   await tx.delete(syncedEvents).where(inArray(syncedEvents.shiftId, shiftIds));
   await tx.delete(shifts).where(eq(shifts.businessId, businessId));
   await tx.delete(bookings).where(eq(bookings.businessId, businessId));
+  // Profile photos and IDs belong to the person, who may be on other businesses.
+  await tx.update(images).set({ businessId: null }).where(and(eq(images.businessId, businessId), isNotNull(images.userId)));
   await tx.delete(images).where(eq(images.businessId, businessId));
   await tx.delete(members).where(eq(members.businessId, businessId));
   await tx.delete(businesses).where(eq(businesses.id, businessId));
@@ -102,8 +106,8 @@ export async function runCommand(
     ensure(access, "Create your business first.", 404);
     actor.businessId = access.business.id;
     // Taking yourself off a shift needs no PIN. Taking someone else off does.
-    const others = cmd.action === "profile" ? cmd.memberId && cmd.memberId !== access.member.id : true;
-    if (!selfAction || (cmd.action === "profile" ? others : cmd.memberId !== access.member.id)) {
+    // Your own profile needs no PIN, and nobody else's can be changed at all (checked below).
+    if (!selfAction || (cmd.action !== "profile" && cmd.memberId !== access.member.id)) {
       const pin = "pin" in cmd ? cmd.pin : undefined;
       ensure(pin, "Enter the owner PIN.", 403);
       await verifyPin(access.business.id, pin);
@@ -186,11 +190,12 @@ export async function runCommand(
         return result;
       }
       const business = access.business;
-      const bookingId = cmd.action === "booking" ? cmd.booking.id : cmd.action === "deleteBooking" ? cmd.bookingId : undefined;
-      const [booking] = bookingId ? await tx.select().from(bookings)
-        .where(and(eq(bookings.businessId, business.id), eq(bookings.id, bookingId))) : [];
+      const bookingIds = commandBookingIds(cmd);
+      const rows = bookingIds.length ? await tx.select().from(bookings)
+        .where(and(eq(bookings.businessId, business.id), inArray(bookings.id, bookingIds))) : [];
+      const found = new Map(rows.map((row) => [row.id, presentBooking(row)]));
       const base = commandBase(cmd.action, { ...business, settings: business.settings ?? defaultSettings(business.currency) },
-        business.menu, business.organizers, booking && presentBooking(booking));
+        business.menu, business.organizers, bookingIds.map((id) => found.get(id)));
       if (base !== undefined) ensure(request.before === await digest(base),
         "Someone edited this business while you were offline. Review the latest version and reapply your change.", 409);
     }
@@ -210,6 +215,23 @@ export async function runCommand(
       return snapshot(access);
     }
     ensure(!ownerActions.includes(cmd.action) || me.owner, "Only the owner can change this.", 400);
+    if (cmd.action === "teamLink") {
+      const teamInviteCode = await setTeamLink(tx, business.id, cmd.on);
+      return snapshot({ ...access, business: { ...business, teamInviteCode } });
+    }
+    if (cmd.action === "transferOwnership") {
+      // One write under the business lock: the owner changes hands and both keep owner access,
+      // so the team always has exactly one owner.
+      ensure(primaryOwner, "Only the owner can transfer ownership.", 403);
+      const [target] = await tx.select().from(members)
+        .where(and(eq(members.id, cmd.memberId), eq(members.businessId, business.id)));
+      ensure(target?.userId, "That person isn't on this team.", 404);
+      ensure(target.id !== member.id, "You already own this business.", 409);
+      ensure(target.owner, "Make them a co-owner first.", 409);
+      await tx.update(businesses).set({ ownerId: target.userId }).where(eq(businesses.id, business.id));
+      await tx.update(members).set({ owner: true }).where(inArray(members.id, [member.id, target.id]));
+      return snapshot({ business: { ...business, ownerId: target.userId }, member: { ...member, owner: true } });
+    }
     /** Every booth's open shift. */
     const openShifts = () =>
       tx.select().from(shifts).where(and(eq(shifts.businessId, business.id), isNull(shifts.closedAt)));
@@ -357,23 +379,33 @@ export async function runCommand(
       const settings = business.settings ?? defaultSettings(business.currency);
       const checklist = settings.checklist ?? [];
       let extraStockItems: StockItem[] = [];
-      let stock, openingCount;
+      let stock, openingCount, stockOrigin;
       if (!joined || offline) {
         ensure(
           business.menu.length,
           "Add a menu item before opening the till.",
         );
         const handoffShiftId = offline?.request.handoffShiftId;
+        // Stock only carries over between shifts of the same organizer and event.
+        const [booth] = bookingId ? await tx.select({ organizer: bookings.organizer, event: bookings.event }).from(bookings)
+          .where(and(eq(bookings.id, bookingId), eq(bookings.businessId, business.id))) : [];
         // Replaying sales needs the handoff the phone used when it opened the till.
-        const [previous] = offline && !handoffShiftId ? [] : await tx.select().from(shifts)
+        const [found] = (offline || !booth) && !handoffShiftId ? [] : await tx.select({ shift: shifts }).from(shifts)
+          .leftJoin(bookings, eq(bookings.id, shifts.bookingId))
           .where(and(eq(shifts.businessId, business.id), isNotNull(shifts.closedAt),
-            handoffShiftId ? eq(shifts.id, handoffShiftId) : undefined))
+            handoffShiftId ? eq(shifts.id, handoffShiftId) : and(
+              isNotNull(bookings.id), ne(shifts.bookingId, bookingId!),
+              sql`${bookings.organizer}->>'id' is not distinct from ${booth.organizer?.id ?? null}`,
+              sql`${bookings.event}->>'id' is not distinct from ${booth.event?.id ?? null}`,
+            )))
           .orderBy(desc(shifts.number)).limit(1);
+        const previous = found?.shift;
         ensure(!handoffShiftId || previous, "The closing counts used to open this till are unavailable.", 409);
         const model = openingStockModel(business.menu, settings.stockItems, previous && presentShift(previous, business.currency));
         extraStockItems = model.extra;
         try {
           stock = checkOpening(business.menu, settings.stockItems, checklist, cmd.stock, cmd.checked, model);
+          stockOrigin = openingOrigin(model, cmd.stock, stock, previous && presentShift(previous, business.currency));
           openingCount = checkCount(cmd.openingCount, cmd.openingCash);
         } catch (error) {
           ensure(false, (error as Error).message);
@@ -423,6 +455,7 @@ export async function runCommand(
         const [opened] = await tx.insert(shifts).values({
           id: used ? undefined : bookingId,
           stock: stock && Object.keys(stock).length ? stock : null,
+          stockOrigin: stockOrigin ?? null,
           openingCount: openingCount ?? null,
           openingPhotos: cmd.openingPhotos ?? null,
           openedBy: me.name || null,
@@ -481,6 +514,12 @@ export async function runCommand(
       ensure(rows.length === new Set(cmd.shiftIds).size, "A shift you picked isn't on this account anymore.", 404);
       ensure(rows.every((r) => r.closedAt), "Close every shift you picked before merging what's left.", 409);
       ensure(rows.every((r) => !r.mergedAt), "Some of these leftovers were already merged. Open the list again.", 409);
+      const boothIds = [...new Set(rows.flatMap((r) => r.bookingId ? [r.bookingId] : []))];
+      const booths = boothIds.length ? await tx.select({ id: bookings.id, organizer: bookings.organizer, event: bookings.event })
+        .from(bookings).where(and(eq(bookings.businessId, business.id), inArray(bookings.id, boothIds))) : [];
+      const boothOf = new Map(booths.map((b) => [b.id, boothKey(b)]));
+      ensure(new Set(rows.map((r) => (r.bookingId && boothOf.get(r.bookingId)) ?? boothKey(null))).size <= 1,
+        "Merge shifts from one organizer and event at a time.", 409);
       const settings = business.settings ?? defaultSettings(business.currency);
       const total = mergeLeftovers(rows.map((r) => presentShift(r, business.currency)), settings.stockItems);
       ensure(Object.keys(total).length, "These shifts didn't track any stock or prep items.", 409);
@@ -499,17 +538,24 @@ export async function runCommand(
         .where(inArray(shifts.id, rows.map((r) => r.id)));
     } else if (cmd.action === "profile") {
       const target = cmd.memberId ?? member.id;
-      ensure(target === member.id || me.owner, "Only the owner can change someone else's profile.", 403);
-      ensure(cmd.photo !== undefined || cmd.name, "Nothing to change.");
-      if (cmd.name && target !== member.id) {
-        const [profile] = await tx.select({ userId: members.userId, name: members.name }).from(members)
-          .where(and(eq(members.id, target), eq(members.businessId, business.id)));
-        ensure(profile?.userId !== business.ownerId || cmd.name === profile.name, "Only the primary owner can change their name.", 403);
-      }
+      // Name, photo and staff details belong to the person: nobody else edits them, owners included.
+      // They're one profile for the account: saving here updates every business it's on (0024 triggers).
+      ensure(target === member.id, "Only you can change your own profile.", 403);
+      ensure(cmd.photo !== undefined || cmd.name || cmd.details, "Nothing to change.");
       await tx
         .update(members)
-        .set({ ...(cmd.photo !== undefined ? { photo: cmd.photo } : {}), ...(cmd.name ? { name: cmd.name } : {}) })
+        .set({
+          ...(cmd.photo !== undefined ? { photo: cmd.photo } : {}),
+          ...(cmd.name ? { name: cmd.name } : {}),
+          ...(cmd.details ? { details: cmd.details } : {}),
+        })
         .where(and(eq(members.id, target), eq(members.businessId, business.id)));
+      // ID photos open only for the person they belong to and the owners.
+      const ids = detailPhotos(cmd.details).map((url) => url.slice("/api/proofs/".length));
+      if (ids.length)
+        await tx.update(images).set({ memberId: target, userId: member.userId })
+          .where(and(inArray(images.id, ids), eq(images.private, true),
+            or(eq(images.businessId, business.id), eq(images.userId, member.userId!))));
     } else if (cmd.action === "link") {
       const open = await tillShift();
       ensure(open, "Open the till first.", 409);
@@ -563,6 +609,25 @@ export async function runCommand(
           .set({ reason: cmd.reason, reversedAt: new Date().toISOString() })
           .where(eq(sales.id, sale.id));
       }
+    } else if (cmd.action === "fixExpense") {
+      const [found] = await tx.select({ expense: expenses, shift: shifts }).from(expenses)
+        .innerJoin(shifts, eq(expenses.shiftId, shifts.id))
+        .where(and(eq(expenses.id, cmd.expenseId), eq(shifts.id, cmd.shiftId), eq(shifts.businessId, business.id)));
+      ensure(found, "That expense isn't on this account anymore.", 404);
+      ensure(!found.expense.voidedAt, "This expense was already removed.", 409);
+      const changes = cmd.changes;
+      ensure(!changes || sourceMatches(changes.source, changes.deduction), "Choose where the expense was paid from.");
+      await tx.update(expenses).set(changes ? {
+        ...changes,
+        deduction: changes.deduction === undefined
+          ? (changes.source === found.expense.source ? found.expense.deduction : null)
+          : changes.deduction,
+      } : { voidedAt: new Date().toISOString() }).where(eq(expenses.id, found.expense.id));
+      // A closed till's drawer difference follows its expenses.
+      if (found.shift.closedAt && found.shift.countedCash !== null)
+        await tx.update(shifts).set({
+          difference: (await closingFigures(tx, presentShift(found.shift, business.currency), found.shift.countedCash)).difference,
+        }).where(eq(shifts.id, found.shift.id));
     } else if (cmd.action === "reopen") {
       const [shift] = await tx.select().from(shifts)
         .where(and(eq(shifts.id, cmd.shiftId), eq(shifts.businessId, business.id)));
@@ -586,35 +651,6 @@ export async function runCommand(
         }).where(eq(shifts.id, shift.id));
       }
       view.till = shift.id;
-    } else if (cmd.action === "editExpense" || cmd.action === "unexpense") {
-      ensure(me.owner, "Only an owner can change a shift's expenses.", 403);
-      const [shift] = await tx.select().from(shifts)
-        .where(and(eq(shifts.id, cmd.shiftId), eq(shifts.businessId, business.id)));
-      ensure(shift, "That shift isn't on this account anymore.", 404);
-      const [found] = await tx.select().from(expenses)
-        .where(and(eq(expenses.id, cmd.expenseId), eq(expenses.shiftId, shift.id), isNull(expenses.voidedAt)));
-      ensure(found, "This expense is no longer on that shift.", 409);
-      if (cmd.action === "unexpense") {
-        await tx.update(expenses).set({ voidedAt: new Date().toISOString() }).where(eq(expenses.id, found.id));
-      } else {
-        const { changes } = cmd;
-        ensure(!changes.deduction || (changes.deduction.kind === "member") === (changes.source === "pocket"),
-          "Choose where the expense was paid from.");
-        await tx.update(expenses).set({
-          label: changes.label,
-          amount: changes.amount,
-          source: changes.source,
-          deduction: changes.deduction === undefined
-            ? (changes.source === found.source ? found.deduction : null)
-            : changes.deduction,
-        }).where(eq(expenses.id, found.id));
-      }
-      // A closed shift's drawer difference is worked out again from the corrected expense.
-      if (shift.closedAt && shift.countedCash !== null)
-        await tx.update(shifts)
-          .set(await closingFigures(tx, presentShift(shift, business.currency), shift.countedCash,
-            business.settings?.stockItems, business.menu))
-          .where(eq(shifts.id, shift.id));
     } else if (cmd.action === "close") {
       const [shift] = await tx
         .select()
@@ -626,9 +662,10 @@ export async function runCommand(
       if (!shift.closedAt) {
         ensure(me.owner || await activeTill(tx, [shift], { till: shift.id, deviceId: cmd.deviceId }, { id: member.id, primaryOwner }),
           "Only the shift’s staff or a business owner can close its till.", 403);
-        ensure(await tillBooking(tx, shift), "Link this till to a shift before closing.", 409);
+        const booking = await tillBooking(tx, shift);
+        ensure(booking, "Link this till to a shift before closing.", 409);
         const spent = await tx.select().from(expenses).where(eq(expenses.shiftId, shift.id));
-        const rentProblem = rentExpenseProblem(shift.id, spent.map(presentExpense));
+        const rentProblem = rentExpenseProblem(shift.id, spent.map(presentExpense), booking);
         ensure(!rentProblem, rentProblem || "", 409);
         // Sales still on other authorized phones are added when they sync.
         const present = presentShift(shift, business.currency);

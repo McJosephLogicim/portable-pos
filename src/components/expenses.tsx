@@ -51,7 +51,7 @@ function ExpenseSheet({
     value = amount.trim() ? parseMoney(amount, currency) : undefined;
   } catch {}
   const deduction = selectedMoneySource(selection, sources, expense);
-  const missingSource = !deduction && source !== legacy;
+  const missingSource = !deduction && source !== "other" && source !== legacy;
   const invalid = !label.trim() ? "Say what the expense was for."
     : !value ? "Enter how much it cost."
     : missingSource && (source === "till" ? "Choose a payment method." : "Choose a teammate.");
@@ -118,7 +118,7 @@ function ExpenseSheet({
           />
         </div>
         <MoneyField label="Amount" value={amount} onChange={setAmount} currency={currency} big />
-        <MoneySourcePicker label="Deduct from" sources={sources} selection={selection} onChange={setSelection} saved={expense} disabled={busy} />
+        <MoneySourcePicker label="Deduct from" allowOther sources={sources} selection={selection} onChange={setSelection} saved={expense} disabled={busy} />
         {error && (
           <p className="alert" role="alert">
             {error}
@@ -162,44 +162,41 @@ function ExpenseRowContent({ expense, currency, time }: {
   );
 }
 
-export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone, status, sources, onEdit, onRemove, onClose }: {
+export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone, status, editableTillId, sources, onEdit, onRemove, onFix, onClose }: {
   title: string;
   expenses: Expense[];
   total: number;
   currency: string;
   timeZone: string;
   status?: ShiftRecordStatus;
+  editableTillId?: string;
   sources: ExpenseSources;
-  onEdit?: (shiftId: string, id: string, input: ExpenseInput) => Promise<boolean | void>;
-  onRemove?: (shiftId: string, id: string) => Promise<boolean | void>;
+  onEdit?: (id: string, input: ExpenseInput) => Promise<void>;
+  onRemove?: (id: string) => Promise<void>;
+  /** An owner fixes an expense on any shift, closed or past, with the PIN. No changes removes it. */
+  onFix?: (expense: Expense, changes?: ExpenseInput) => Promise<void>;
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState<Expense | null>(null);
-  const [saved, setSaved] = useState<Record<string, Expense>>({});
-  const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const onTill = (expense: Expense) => Boolean(onEdit) && expense.shiftId === editableTillId;
   const time = new Intl.DateTimeFormat("en", { timeZone, hour: "numeric", minute: "2-digit" });
-  const shownById = new Map(expenses.map((expense) => [expense.id, saved[expense.id] ?? expense]));
-  for (const expense of Object.values(saved)) if (!shownById.has(expense.id)) shownById.set(expense.id, expense);
-  const shown = [...shownById.values()].filter((expense) => !removed.has(expense.id));
-  const shownTotal = total + shown.reduce((sum, expense) => sum + expense.amount, 0) -
-    expenses.reduce((sum, expense) => sum + expense.amount, 0);
   return (
     <>
       <Sheet title="Expenses" onClose={onClose}>
         <div className="stack gap-4">
-          <Money value={shownTotal} currency={currency} className="big-num" />
+          <Money value={total} currency={currency} className="big-num" />
           <p className="muted">{title}</p>
         </div>
         <ShiftRecordList
           status={status}
           label="Expenses"
           withIcon
-          hasRecords={shown.length > 0}
+          hasRecords={expenses.length > 0}
           empty={<EmptyRow object="expense" title="No expenses yet" detail="Expenses logged for this shift will show here." />}
         >
-          {shown.map((expense) => {
+          {expenses.map((expense) => {
             const content = <ExpenseRowContent expense={expense} currency={currency} time={time} />;
-            return onEdit ? (
+            return onTill(expense) || onFix ? (
               <button key={expense.id} type="button" className="list-row" aria-haspopup="dialog" onClick={() => {
                 buzz.tap();
                 setEditing(expense);
@@ -211,22 +208,14 @@ export function ShiftExpensesSheet({ title, expenses, total, currency, timeZone,
           })}
         </ShiftRecordList>
       </Sheet>
-      {editing && onEdit && (
+      {editing && (onTill(editing) || onFix) && (
         <ExpenseSheet
           currency={currency}
-          suggestions={[...new Set(shown.map((expense) => expense.label))]}
+          suggestions={[...new Set(expenses.map((expense) => expense.label))]}
           sources={sources}
           expense={editing}
-          onSave={async (input) => {
-            await onEdit(editing.shiftId, editing.id, input);
-            const next = { ...editing, ...input };
-            if (input.deduction === undefined && input.source !== editing.source) delete next.deduction;
-            setSaved((current) => ({ ...current, [editing.id]: next }));
-          }}
-          onRemove={onRemove ? async () => {
-            await onRemove(editing.shiftId, editing.id);
-            setRemoved((current) => new Set(current).add(editing.id));
-          } : undefined}
+          onSave={(input) => onTill(editing) ? onEdit!(editing.id, input) : onFix!(editing, input)}
+          onRemove={onTill(editing) ? onRemove && (() => onRemove(editing.id)) : () => onFix!(editing)}
           onDismiss={() => setEditing(null)}
         />
       )}

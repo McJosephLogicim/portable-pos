@@ -150,7 +150,7 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
   column-gap: 0;
   align-items: start;
   padding: 32px 0 0;
@@ -239,7 +239,7 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
   position: relative;
   overflow: hidden;
   aspect-ratio: 1;
-  border-radius: 0;
+  border-radius: 50%;
 }
 
 .page :global(.avatar img) {
@@ -258,10 +258,8 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
   background: radial-gradient(circle at 40% 20%, #425b88, #202f50 74%);
   color: var(--board-ink);
 }
-.portrait,
 .categoryIcon {
-  border-radius: 0;
-  mask: var(--item-squircle) center / 100% 100% no-repeat;
+  border-radius: 50%;
 }
 
 .portrait > :global(.avatar) {
@@ -376,6 +374,25 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
   font-size: clamp(20px, 6.2vw, 27px);
 }
 
+.detail {
+  max-width: 100%;
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--board-muted);
+  font-size: clamp(12px, 3.4vw, 14px);
+  font-weight: 500;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Sheet facts: the value sits at the end and wraps instead of pushing the sheet sideways. */
+.fact {
+  min-width: 0;
+  max-width: 62%;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
 .shifts {
   color: var(--board-muted);
   font-size: clamp(12px, 3.4vw, 15px);
@@ -390,6 +407,7 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
 }
 
 .rankRow {
+  position: relative;
   --row-avatar-size: clamp(38px, 12.3vw, 48px);
   display: grid;
   grid-template-columns: minmax(23px, auto) var(--row-avatar-size) minmax(0, 1fr) fit-content(38%);
@@ -546,4 +564,30 @@ main[data-active-screen]:has(> .page) ~ :global(.tabbar) {
   .appIcon {
     outline: 1px solid CanvasText;
   }
+}
+
+.badgeLine {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+.marks {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rowDetails p {
+  margin: 0;
+}
+.rowDetails .marks {
+  margin-top: 4px;
+}
+
+/* No chevrons in these totals, so the amounts end where the cards above and below end. */
+.flushRows :global(.list-row) {
+  padding-inline-end: 0;
 }
