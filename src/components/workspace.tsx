@@ -20,7 +20,7 @@ import { OfflineBanner, SyncBanner, ReviewCommand } from "./register-banners";
 import { buzz, CelebrateProvider, ConfirmSheet, FacesProvider, facesOf, Notice, PhotoProvider, PinProvider, ProfileLinkProvider, ProofProvider, Toast } from "./ui";
 import { installRejects, onReject } from "@/lib/reject";
 import { blobToDataUrl, compressPhoto, dataUrlToBlob } from "@/lib/photo";
-import { accountSession, accountsEnabled, api, authClient, authForUser, checkSavedLogin, forgetAccount, loadBookingRecords, parseKey, proofBlob, registerKey, rememberAccount, RequestFailure, savedAccounts, uploadImage, type SavedAccount } from "@/lib/client";
+import { accountSession, accountsEnabled, api, authClient, authForUser, checkRegister, checkSavedLogin, forgetAccount, loadBookingRecords, parseKey, proofBlob, registerKey, rememberAccount, RequestFailure, savedAccounts, uploadImage, type SavedAccount } from "@/lib/client";
 import {
   beginClose,
   cacheBusinessRegister,
@@ -170,6 +170,7 @@ function syncFailure(error: unknown) {
 async function syncRegister(
   key: string,
   force = false,
+  reload = false,
 ): Promise<RegisterState> {
   return locked("sync-" + key, async () => {
     let current = await loadRegister(key);
@@ -183,8 +184,12 @@ async function syncRegister(
         );
       return current;
     }
-    if (!current.pending.length && force)
-      return mergeServer(key, await api(key, { action: "bootstrap", deviceId: current.deviceId, till: current.shift?.id ?? null }));
+    if (!current.pending.length && force) {
+      const data = await checkRegister(key, {
+        deviceId: current.deviceId, till: current.shift?.id ?? null, known: reload ? null : current.revision ?? null,
+      });
+      return data ? mergeServer(key, data) : current;
+    }
     const accountBusiness = current.business ? registerKey(parseKey(key).userId, current.business.id) : key;
     while (current.pending.length) {
       const first = current.pending[0];
@@ -199,7 +204,7 @@ async function syncRegister(
             const address = await uploadImage(accountBusiness, blob, proof, command.action === "profile", id, documentCommandPhotos(command.action, command));
             if (proof) await saveDownload(key, current.business!.id, address, blob);
           }
-          data = await api(accountBusiness, { action: "offlineCommand", request: first.request, approval: first.approval });
+          data = await api(accountBusiness, { action: "offlineCommand", request: first.request, approval: first.approval, known: current.revision ?? null });
         } catch (error) {
           if (error instanceof RequestFailure && [400, 403, 404, 409, 413, 415, 422].includes(error.status))
             await pauseCommand(key, first.id, message(error));
@@ -237,6 +242,7 @@ async function syncRegister(
         action: "sync",
         deviceId: current.deviceId,
         till: current.shift?.id ?? null,
+        known: reload ? null : current.revision ?? null,
         events,
       });
       current = await mergeServer(
@@ -352,11 +358,11 @@ export function Workspace() {
     resetNavigation(SELL);
     window.scrollTo(0, 0);
   }, [resetNavigation]);
-  const sync = useCallback(async (id: string, force = false) => {
+  const sync = useCallback(async (id: string, force = false, reload = false) => {
     const attempt = { key: id };
     setSyncAttempts((attempts) => [...attempts, attempt]);
     try {
-      return await syncRegister(id, force);
+      return await syncRegister(id, force, reload);
     } finally {
       setSyncAttempts((attempts) => attempts.filter((current) => current !== attempt));
     }
@@ -555,8 +561,10 @@ export function Workspace() {
       rememberAccount({ id: parseKey(key).userId, register: key, name: accountName, business: accountBusiness });
     }
   }, [key, accountName, accountBusiness]);
+  const tillOpen = useRef(false);
+  tillOpen.current = Boolean(state?.shifts.some((shift) => !shift.closedAt));
   const flush = useCallback(
-    async (force = false) => {
+    async (force = false, reload = false) => {
       const id = active.current;
       if (!id || syncBusy.current) return;
       syncBusy.current = true;
@@ -564,7 +572,7 @@ export function Workspace() {
         if (id !== DEMO) checkSavedLogin(parseKey(id).userId);
         if (!navigator.onLine) return;
         const before = await loadRegister(id);
-        const result = await sync(id, force);
+        const result = await sync(id, force, reload);
         if (active.current === id && !result.business && before.pending.some((e) => e.type === "command" && exitsRegister(e.request.command.action))) {
           const user = parseKey(id).userId;
           const next = result.businesses?.[0];
@@ -589,13 +597,16 @@ export function Workspace() {
     [openLogin, show, sync, connect],
   );
   useEffect(() => {
+    let lastTouch = Date.now();
     const network = () => {
       setOnline(navigator.onLine);
       if (navigator.onLine) setCheckedConnection(false);
       void flush(true);
     };
     const visible = () => {
-      if (document.visibilityState === "visible") network();
+      if (document.visibilityState !== "visible") return;
+      lastTouch = Date.now();
+      network();
     };
     setOnline(navigator.onLine);
     window.addEventListener("online", network);
@@ -603,14 +614,25 @@ export function Workspace() {
     document.addEventListener("visibilitychange", visible);
     // Every 15 seconds send what this phone did. Every 30, also pull in what the other
     // phones on the shift did, so sales, expenses and a close show up everywhere.
+    // A phone left open with no till running asks every 2 minutes, and right away when touched.
     let tick = 0;
+    const resting = () => !tillOpen.current && Date.now() - lastTouch > 120000;
+    const touched = () => {
+      const woke = resting();
+      lastTouch = Date.now();
+      if (woke) void flush(true);
+    };
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void flush(++tick % 2 === 0);
+      if (document.visibilityState === "visible") void flush(++tick % (resting() ? 8 : 2) === 0);
     }, 15000);
+    window.addEventListener("pointerdown", touched, true);
+    window.addEventListener("keydown", touched, true);
     return () => {
       window.removeEventListener("online", network);
       window.removeEventListener("offline", network);
       document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("pointerdown", touched, true);
+      window.removeEventListener("keydown", touched, true);
       clearInterval(timer);
     };
   }, [flush]);
@@ -773,6 +795,7 @@ export function Workspace() {
                   ...input,
                   deviceId: s.deviceId,
                   till: s.shift?.id ?? null,
+                  known: s.revision ?? null,
                   ...(closingId ? { shiftId: closingId } : {}),
                 });
           const { inviteDelivery, deletedRecord, joinedExistingTill, ...snapshot } = data;
@@ -869,7 +892,9 @@ export function Workspace() {
       await locked("sync-" + key, async () => {
         const s = await loadRegister(key);
         if (s.shift && !s.shift.closedAt) throw Error("Close the current shift on this phone first.");
-        const data = await api(key, { action: "bootstrap", deviceId: s.deviceId, till: shiftId });
+        const data = await api(key, { action: "bootstrap", deviceId: s.deviceId, till: shiftId,
+          // Always answer with the till, even if nothing else changed.
+          known: s.revision ? { ...s.revision, stale: true } : null });
         show(key, await mergeServer(key, data));
         if (data.shift?.id !== shiftId) {
           const stillOpen = data.shifts.some((shift) => shift.id === shiftId && !shift.closedAt);
@@ -1061,7 +1086,7 @@ export function Workspace() {
   async function refreshSales() {
     // A background sync may already be running; wait for it, then pull everything in fresh.
     while (syncBusy.current) await new Promise((done) => setTimeout(done, 150));
-    await flush(true);
+    await flush(true, true);
   }
 
   function refreshConnection() {

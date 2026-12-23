@@ -26,8 +26,9 @@ import { sendInvitationEmail } from "./invitation-email";
 import { hashPin, verifyPin } from "./pin";
 import { bookings, businesses, completedOnboarding, expenses, images, members, offlineCommands, sales, shifts, syncedEvents } from "./schema";
 import { activeTill, presentExpense, presentSale, presentShift, snapshot as baseSnapshot, tillBooking } from "./snapshot";
+import { markOf, readKnown, viewerOf } from "./changes";
 import { applyEvents, claimRegisterEvent, closingFigures } from "./sync";
-import { acceptInvite, listBusinesses, presentBooking, presentMe, resolveAccess, runPlan, setTeamLink, type Actor } from "./team";
+import { acceptInvite, joinedMember, listBusinesses, presentBooking, presentMe, resolveAccess, runPlan, setTeamLink, type Actor } from "./team";
 
 const ownerActions = ["menu", "saveMenuCategory", "removeMenuCategories", "removeMenuItem", "restoreMenuItem", "settings", "mode", "mergeStock", "fixExpense", "teamLink", "transferOwnership", ...ownerPlanActions];
 const pinActions = ["reverse", "close", "reopen", ...ownerActions];
@@ -82,11 +83,25 @@ async function addWalkIn(
   return b.id;
 }
 
+/**
+ * True when a phone checking in already holds everything it would be sent. Phones ask every 30
+ * seconds, so this reads one short mark and leaves the register itself alone.
+ */
+export async function unchangedSince(actor: Actor, input: unknown): Promise<boolean> {
+  const known = readKnown(input);
+  if (!known || known.stale || (input as { action?: unknown }).action !== "bootstrap") return false;
+  return getDb().transaction(async (tx) => {
+    const member = await joinedMember(tx, actor);
+    return Boolean(member && known.id === await markOf(tx, viewerOf(member), readTill(input)));
+  });
+}
+
 export async function runCommand(
   who: string | Actor,
   input: unknown,
 ): Promise<RegisterResponse & { nextSales?: string }> {
   const actor: Actor = typeof who === "string" ? { id: who } : { ...who };
+  const known = readKnown(input);
   const offline = await readOfflineCommand(actor, input);
   if (offline) input = offline.input;
   const occurredAt = new Date(Math.min(Date.now(), offline ? Date.parse(offline.request.at) : Date.now())).toISOString();
@@ -117,10 +132,16 @@ export async function runCommand(
   const data = await getDb().transaction(async (tx) => {
     let joinedExistingTill = false;
     const snapshot = async (access: Parameters<typeof baseSnapshot>[1]) => {
+      // First, because it marks what the phone will hold before reading any of it.
+      const register = await baseSnapshot(tx, access, view, {
+        known,
+        // These leave the business row as it was just read.
+        asRead: cmd.action === "bootstrap" || cmd.action === "sync",
+      });
       const [completion] = await tx.select({ userId: completedOnboarding.userId })
         .from(completedOnboarding).where(eq(completedOnboarding.userId, actor.id));
       return {
-        ...(await baseSnapshot(tx, access, view)),
+        ...register,
         businesses: await listBusinesses(tx, actor),
         onboardingComplete: Boolean(completion),
         ...(joinedExistingTill ? { joinedExistingTill } : {}),

@@ -434,7 +434,7 @@ test("offline stock, expenses and a PIN-protected reversal survive reload and a 
   await editor.getByLabel("Stock item").selectOption("tea");
   await editor.getByLabel("Quantity to add").fill("3");
   await editor.getByRole("button", { name: "Save changes" }).click();
-  await expect(stock.getByRole("button", { name: /Tea/ })).toContainText("5 pieces left");
+  await expect(stock.getByRole("button", { name: /^Tea/ })).toContainText("5 pieces left");
   await page.getByRole("region", { name: "Expenses" }).getByRole("button", { name: "Add" }).click();
   const expense = page.getByRole("dialog", { name: "Log an expense" });
   await expense.getByRole("combobox", { name: "What for" }).fill("Ice");
@@ -458,6 +458,52 @@ test("offline stock, expenses and a PIN-protected reversal survive reload and a 
   expect(saved.expenses).toHaveLength(1);
   expect(stockLeft(saved.shift!, saved.sales).tea).toBe(5);
   expect(shiftTotals(saved.shift!, saved.sales, saved.expenses).expectedCash).toBe(8000);
+});
+
+test("an open phone asks only whether anything changed, and asks less often while nobody is selling", async ({ page }) => {
+  test.skip(!process.env.POS_TEST_MOCK_AUTH, "Requires mock Auth and register responses.");
+  await page.clock.install();
+  await mockAuth(page);
+  const snapshot = { ...teamSnapshot(), onboardingComplete: true, revision: { id: "first", scope: "me", tills: [] } };
+  const asked: (string | null)[] = [];
+  await page.route("**/api/pos", (route) => {
+    const { action, known } = route.request().postDataJSON();
+    if (action === "bookingRecords") return route.fulfill({ json: { sales: [], expenses: [] } });
+    expect(action).toBe("bootstrap");
+    asked.push(known && known.id);
+    return route.fulfill({ json: known?.id === snapshot.revision.id ? { unchanged: true } : snapshot });
+  });
+  await page.goto(appUrl);
+  await enterCredentials(page);
+  await page.locator("button[type=submit]").click();
+  await expect(page.getByText("Market Counter").first()).toBeVisible();
+  expect(asked).toEqual([null]);
+  // Step through the timer, so each check finishes before the next one is due.
+  const pass = async (seconds: number) => {
+    for (let n = 0; n < seconds; n += 15) {
+      await page.clock.runFor(15000);
+      await page.waitForTimeout(150);
+    }
+  };
+
+  await pass(30);
+  await expect.poll(() => asked).toEqual([null, "first"]);
+  await expect(page.getByText("Market Counter").first()).toBeVisible();
+
+  // Another phone renamed the business.
+  snapshot.business = { ...snapshot.business!, name: "Night Counter" };
+  snapshot.revision = { id: "second", scope: "me", tills: [] };
+  await pass(30);
+  await expect(page.getByText("Night Counter").first()).toBeVisible();
+
+  // Nobody has touched it for two minutes and no till is running.
+  await pass(75);
+  expect(asked.at(-1)).toBe("second");
+  const resting = asked.length;
+  await pass(240);
+  expect(asked.length - resting).toBe(2);
+  await page.mouse.click(5, 5);
+  await expect.poll(() => asked.length - resting).toBe(3);
 });
 
 test("businesses download ahead of time and keep their own orders when switching offline", async ({ page, context }) => {

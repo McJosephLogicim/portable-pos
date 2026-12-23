@@ -482,6 +482,8 @@ const command = z.discriminatedUnion("action", [
   }),
 ]);
 
+export const registerActions = [...planCommand.options, ...command.options].map((option) => option.shape.action.value);
+
 export function parseCommand(input: unknown) {
   const plan =
     typeof input === "object" &&

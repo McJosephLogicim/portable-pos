@@ -3,8 +3,8 @@ import { bookingRecords, historyPage } from "@/server/snapshot";
 import { authenticatedOwner } from "@/server/auth";
 import { ensure, RegisterError } from "@/server/errors";
 import { readCommand } from "@/server/request";
-import { runCommand } from "@/server/register";
-import { resolveAccess } from "@/server/team";
+import { runCommand, unchangedSince } from "@/server/register";
+import { readerAccess } from "@/server/team";
 
 export const runtime = "nodejs";
 
@@ -19,22 +19,22 @@ export async function POST(request: Request) {
       (body.action === "historyPage" || body.action === "bookingRecords")) {
       return Response.json(
         await getDb().transaction(async (tx) => {
-          const access = await resolveAccess(tx, actor, false);
+          const reader = await readerAccess(tx, actor);
           if (body.action === "bookingRecords") {
-            ensure(access?.member.owner, "Only the owner can see shift profitability.", 403);
+            ensure(reader?.owner, "Only the owner can see shift profitability.", 403);
             return bookingRecords(
               tx,
-              access.business.id,
+              reader.businessId,
               "bookingId" in body ? body.bookingId : undefined,
               "kind" in body ? body.kind : undefined,
             );
           }
-          const till = access && (access.member.owner || access.member.roles.includes("cashier"));
-          return historyPage(tx, till ? access.business.id : undefined, "cursor" in body ? body.cursor : undefined, access?.member.owner);
+          return historyPage(tx, reader?.till ? reader.businessId : undefined, "cursor" in body ? body.cursor : undefined, reader?.owner);
         }),
         { headers },
       );
     }
+    if (await unchangedSince(actor, body)) return Response.json({ unchanged: true }, { headers });
     return Response.json(await runCommand(actor, body), { headers });
   } catch (error) {
     if (error instanceof RegisterError) {

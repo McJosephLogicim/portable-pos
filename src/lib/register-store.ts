@@ -195,6 +195,27 @@ export async function saveDownload(key: string, businessId: string, resource: st
   });
 }
 
+const serverFields = ["business", "me", "menu", "shift", "soldOut", "sales", "shifts", "expenses", "bookings", "team", "organizers"] as const;
+
+/** A change made on this phone has to be checked against the server's copy before "nothing changed" can be trusted. */
+function markStale(before: RegisterState, next: RegisterState): RegisterState {
+  const { revision } = next;
+  if (!revision || revision.stale || revision !== before.revision || serverFields.every((field) => next[field] === before[field])) return next;
+  return { ...next, revision: { ...revision, stale: true } };
+}
+
+/** What this phone holds after a merge. Undefined makes the next sync load everything. */
+function heldRevision(current: RegisterState, data: RegisterResponse, sameAccess: boolean, pending: RegisterState["pending"], shifts: Map<string, Shift>) {
+  if (!data.revision) return;
+  const { base, ...revision } = data.revision;
+  // The reply left out records it believed were here.
+  if (base && (!sameAccess || base !== current.revision?.id)) return;
+  if (!pending.length) return revision;
+  // Unsent work is drawn over these tills, so their records aren't the server's.
+  const drawnOver = new Set(pending.map((event) => shifts.get(event.shiftId)?.number));
+  return { ...revision, tills: revision.tills.filter(([number]) => !drawnOver.has(number)), stale: true };
+}
+
 let tabChannel: BroadcastChannel | undefined;
 function registerChannel() {
   if (typeof window === "undefined" || typeof BroadcastChannel === "undefined")
@@ -229,7 +250,8 @@ async function updateRegister(
     let failure: unknown;
     readStoredRegister(tx, key, id, (current) => {
       try {
-        const next = update(current);
+        const updated = update(current);
+        const next = updated && markStale(current, updated);
         result = next ?? emptyRegister(id);
         if (!next || current.business?.id !== next.business?.id || (current.me?.owner && !next.me?.owner))
           tx.objectStore(SETTINGS).delete(IDBKeyRange.bound([key], [key, []]));
@@ -349,7 +371,8 @@ export async function queueCommand(key: string, action: LocalAction) {
     }
     const { deletedRecord: removed, ...snapshot } = next;
     deletedRecord = removed;
-    return { ...current, ...snapshot, cart: current.shift?.id === next.shift?.id ? current.cart : [],
+    // The server may refuse this change, so load every record again once it answers.
+    return { ...current, ...snapshot, revision: undefined, cart: current.shift?.id === next.shift?.id ? current.cart : [],
       closingShiftId: undefined, pending: key === DEMO ? current.pending : [...current.pending, event] };
   });
   return { state, deletedRecord };
@@ -459,6 +482,7 @@ export function mergeServer(
     const unlinked = data.shift && data.bookings && !data.bookings.some((booking) => booking.id === data.shift?.bookingId);
     return {
       ...data,
+      revision: heldRevision(current, data, sameAccess, pending, shifts),
       deviceId: current.deviceId,
       cart: sameTill ? current.cart : [],
       closingShiftId:
