@@ -132,14 +132,16 @@ export async function runCommand(
   const data = await getDb().transaction(async (tx) => {
     let joinedExistingTill = false;
     const snapshot = async (access: Parameters<typeof baseSnapshot>[1]) => {
+      // First, because it marks what the phone will hold before reading any of it.
+      const register = await baseSnapshot(tx, access, view, {
+        known,
+        // These leave the business row as it was just read.
+        asRead: cmd.action === "bootstrap" || cmd.action === "sync",
+      });
       const [completion] = await tx.select({ userId: completedOnboarding.userId })
         .from(completedOnboarding).where(eq(completedOnboarding.userId, actor.id));
       return {
-        ...(await baseSnapshot(tx, access, view, {
-          known,
-          // These leave the business and team rows as they were just read.
-          asRead: cmd.action === "bootstrap" || cmd.action === "sync",
-        })),
+        ...register,
         businesses: await listBusinesses(tx, actor),
         onboardingComplete: Boolean(completion),
         ...(joinedExistingTill ? { joinedExistingTill } : {}),

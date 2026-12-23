@@ -286,13 +286,13 @@ export async function snapshot(
   if (!access) return empty;
   // Read again, unless nothing changed them: the command may have.
   const [business] = asRead ? [access.business] : await tx.select().from(businesses).where(eq(businesses.id, access.business.id));
-  const [member] = asRead ? [access.member] : await tx.select().from(members).where(eq(members.id, access.member.id));
+  const readMember = async () => (await tx.select().from(members).where(eq(members.id, access.member.id)))[0] ?? access.member;
   if (!business) return empty;
-  const me = presentMe(member ?? access.member);
-
-  // Before any other read, so a change arriving meanwhile is picked up next time.
+  // Before the reads below, so a change arriving meanwhile is picked up next time. The business lock
+  // doesn't cover a member's own profile: saving it on another business changes it here too.
   const changes = known === undefined ? undefined
-    : await changesSince(tx, viewerOf(member ?? access.member), view, business.currency, known);
+    : await changesSince(tx, viewerOf(asRead ? access.member : await readMember()), view, business.currency, known);
+  const me = presentMe(await readMember());
   const running = await tx.select(runningColumns).from(shifts)
     .where(and(eq(shifts.businessId, business.id), isNull(shifts.closedAt)))
     .orderBy(desc(shifts.number));
