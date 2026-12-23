@@ -332,6 +332,17 @@ test("a changed poll carries only what the phone is missing", { skip }, async ()
   assert.equal(many.pages, 1);
   await staff.verify("two corrected tills");
 
+  // Reopening an old till stretches the receipts range over closed tills past the last 30.
+  await getDb().insert(shifts).values(Array.from({ length: 32 }, (_, n) => ({ businessId, deviceId: "old", number: n + 5, openingCash: 0, menu: [],
+    openedAt: new Date().toISOString(), closedAt: new Date().toISOString() })));
+  await staff.poll();
+  await getDb().update(shifts).set({ closedAt: null }).where(sql`business_id = ${businessId} and number = 1`);
+  await staff.poll();
+  await getDb().update(sales).set({ reason: "Past the last 30" }).where(sql`${sales.shiftId} = (select id from ${shifts} where business_id = ${businessId} and number = 2)`);
+  assert.equal((await pull(staff)).data.sales.length, 60);
+  assert.deepEqual(shown(await staff.state()).sales, (await staff.full()).sales);
+  assert.equal(await staff.poll(), false);
+
   // Nonsense, another role's and last week's revisions all mean a full reload.
   for (const known of [null, "x", { id: "a" }, { ...(await staff.state()).revision, scope: (await boss.state()).revision!.scope }]) {
     const data = await staff.send({ action: "bootstrap", till: null, known });

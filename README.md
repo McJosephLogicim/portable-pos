@@ -96,3 +96,5 @@ For the sign-in and invitation flows, run `npx playwright test tests/auth-entry.
 `npm test` exercises local persistence, retry behavior, and the API authentication boundary. For the integration suite, migrate a disposable PostgreSQL database and set `POS_TEST_DATABASE_URL` before running the same command. Optional `POS_TEST_AUTH_URL` and `POS_TEST_AUTH_KEY` enable the real Supabase Auth tests against an isolated instance configured to confirm test accounts automatically.
 
 The shared TypeScript domain code calculates prices, option selections, cash change, and drawer totals. Drizzle owns persistence and migrations. IndexedDB holds the device's cart, receipts, and ordered sync queue.
+
+Open phones check in every 30 seconds, or every 2 minutes when no till is running and nobody has touched the phone. `src/server/changes.ts` answers with a mark built from Postgres row versions, so an unchanged register costs under 1 KB of database traffic. A new table or column that phones see must be covered there: rows of the tables it already reads need nothing extra.

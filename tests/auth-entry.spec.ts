@@ -460,6 +460,45 @@ test("offline stock, expenses and a PIN-protected reversal survive reload and a 
   expect(shiftTotals(saved.shift!, saved.sales, saved.expenses).expectedCash).toBe(8000);
 });
 
+test("an open phone asks only whether anything changed, and asks less often while nobody is selling", async ({ page }) => {
+  test.skip(!process.env.POS_TEST_MOCK_AUTH, "Requires mock Auth and register responses.");
+  await page.clock.install();
+  await mockAuth(page);
+  const snapshot = { ...teamSnapshot(), onboardingComplete: true, revision: { id: "first", scope: "me", tills: [] } };
+  const asked: (string | null)[] = [];
+  await page.route("**/api/pos", (route) => {
+    const { action, known } = route.request().postDataJSON();
+    expect(action).toBe("bootstrap");
+    asked.push(known && known.id);
+    return route.fulfill({ json: known?.id === snapshot.revision.id ? { unchanged: true } : snapshot });
+  });
+  await page.goto(appUrl);
+  await enterCredentials(page);
+  await page.locator("button[type=submit]").click();
+  await expect(page.getByText("Market Counter").first()).toBeVisible();
+  expect(asked).toEqual([null]);
+
+  await page.clock.runFor(31000);
+  await expect.poll(() => asked).toEqual([null, "first"]);
+  await expect(page.getByText("Market Counter").first()).toBeVisible();
+
+  // Another phone renamed the business.
+  snapshot.business = { ...snapshot.business!, name: "Night Counter" };
+  snapshot.revision = { id: "second", scope: "me", tills: [] };
+  await page.clock.runFor(30000);
+  await expect(page.getByText("Night Counter").first()).toBeVisible();
+
+  // Nobody has touched it for two minutes and no till is running.
+  await page.clock.runFor(75000);
+  await expect.poll(() => asked.at(-1)).toBe("second");
+  const resting = asked.length;
+  for (let n = 0; n < 8; n++) await page.clock.runFor(30000);
+  await page.waitForTimeout(300);
+  expect(asked.length - resting).toBe(2);
+  await page.mouse.click(5, 5);
+  await expect.poll(() => asked.length - resting).toBe(3);
+});
+
 test("businesses download ahead of time and keep their own orders when switching offline", async ({ page, context }) => {
   test.skip(!process.env.POS_TEST_MOCK_AUTH, "Requires mock Auth and register responses.");
   await mockAuth(page);
