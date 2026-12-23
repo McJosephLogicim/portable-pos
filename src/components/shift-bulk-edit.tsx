@@ -161,7 +161,7 @@ export function ShiftBulkEditSheet({
   const plain = (b: BookingInput | Booking) =>
     JSON.stringify([b.startsAt, b.endsAt, b.place, b.organizer, b.event, b.seats, b.staff, b.rent ?? 0, b.quota, b.incentive]);
   const changed = problem ? [] : next.filter((b) => plain(b) !== plain(before.get(b.id)!));
-  const saveBlocked: Reason = problem || (!changed.length && (open.length ? "These are already the values on every shift." : "Tap Change on what should change first."));
+  const saveBlocked: Reason = problem || (!changed.length && (open.length ? "Nothing differs from what's there now." : "Tap Change on what to edit."));
 
   /** One line per change, for the review. */
   const lines: { label: string; value: ReactNode }[] = [];
@@ -209,16 +209,13 @@ export function ShiftBulkEditSheet({
   }
 
   const aheadOnly: Reason = !ahead.length && "These shifts already started. Only their money can change.";
-  const partNote = started > 0 && ahead.length > 0 && (
-    <p className="label">Changes the {plural(ahead.length, "shift")} that haven't started.</p>
-  );
   const row = (part: Part, title: string, value: string, reason?: Reason) => (
     <button type="button" className="list-row" aria-expanded={open.includes(part)} {...blocked(reason)} onClick={() => toggle(part)}>
       <span className="grow stack">
         <span>{title}</span>
         <span className="label ellipsis">{value}</span>
       </span>
-      <span className={"record-end " + (open.includes(part) ? "" : styles.bulkChange)}>{open.includes(part) ? "Keep as is" : "Change"}</span>
+      <span className={"record-end " + (open.includes(part) ? "g" : styles.bulkChange)}>{open.includes(part) ? "Cancel" : "Change"}</span>
     </button>
   );
   const what = plural(bookings.length, "shift");
@@ -230,9 +227,9 @@ export function ShiftBulkEditSheet({
         busy={busy}
         help={
           <>
-            <p>Tap Change on what should be the same on every shift. Everything else keeps each shift's own value, and each shift keeps its date.</p>
-            <p>Shifts that already started keep their time, event, location and people. Their rent, quota and incentive can still change.</p>
-            <p>To move a shift to another day, open it on its own.</p>
+            <p>Tap Change on a row to set it the same for every picked shift. Rows you don't touch stay as they are on each shift.</p>
+            <p>"Varies" means the shifts have different values now. Dates never change.</p>
+            <p>Shifts that already started are locked, except rent, quota and incentive.</p>
           </>
         }
         footer={
@@ -243,13 +240,11 @@ export function ShiftBulkEditSheet({
       >
         {started > 0 && (
           <p className="label">
-            {started === bookings.length
-              ? `${bookings.length === 1 ? "This shift" : "These shifts"} already started, so only rent, quota and incentive can change.`
-              : `${plural(started, "shift")} already started and ${started === 1 ? "keeps its" : "keep their"} time, event, location and people.`}
+            {started === bookings.length ? "Already started: only money can change." : `${plural(started, "shift")} already started and stay${started === 1 ? "s" : ""} as is.`}
           </p>
         )}
         <div className="card card-list">
-          {row("time", "Time", sharedTime ? time(ahead[0]) : ahead.length ? "Different times" : "Already started", aheadOnly)}
+          {row("time", "Time", sharedTime ? time(ahead[0]) : ahead.length ? "Varies" : "Locked", aheadOnly)}
           {open.includes("time") && c.time && (
             <div className={"stack gap-10 " + styles.bulkPart}>
               <div className="grid-2 time-pair">
@@ -263,7 +258,6 @@ export function ShiftBulkEditSheet({
                 </label>
               </div>
               {c.time.end <= c.time.start && <p className="label">Ends the next morning.</p>}
-              {partNote}
             </div>
           )}
 
@@ -272,7 +266,7 @@ export function ShiftBulkEditSheet({
             "Organizer and event",
             sharedOrganizer !== undefined && sharedEvent !== undefined
               ? [sharedEvent, sharedOrganizer].filter(Boolean).join(" · ") || "None yet"
-              : ahead.length ? "Different events" : "Already started",
+              : ahead.length ? "Varies" : "Locked",
             aheadOnly,
           )}
           {open.includes("where") && c.where && (
@@ -304,11 +298,10 @@ export function ShiftBulkEditSheet({
                   onChange={(event) => set({ where: { ...c.where!, event } })}
                 />
               </div>
-              {partNote}
             </div>
           )}
 
-          {row("place", "Location", sharedPlace !== undefined ? sharedPlace || "None yet" : ahead.length ? "Different places" : "Already started", aheadOnly)}
+          {row("place", "Location", sharedPlace !== undefined ? sharedPlace || "None yet" : ahead.length ? "Varies" : "Locked", aheadOnly)}
           {open.includes("place") && (
             <div className={"stack gap-10 " + styles.bulkPart}>
               <div className={styles.locationRow}>
@@ -322,17 +315,14 @@ export function ShiftBulkEditSheet({
                   </button>
                 )}
               </div>
-              {partNote}
             </div>
           )}
 
           {row(
             "people",
             "People",
-            ahead.length
-              ? (sharedSeats !== undefined ? `${sharedSeats} needed` : "Different numbers needed") +
-                  (onShifts.length ? " · " + andText(onShifts.map((p) => p.name), 2) : "")
-              : "Already started",
+            ahead.length ? (sharedSeats !== undefined ? `${sharedSeats} needed` : "Varies")
+              : "Locked",
             aheadOnly,
           )}
           {open.includes("people") && (
@@ -340,7 +330,6 @@ export function ShiftBulkEditSheet({
               <div className="list-row">
                 <span className="grow stack">
                   <span>People needed</span>
-                  <span className="label">{c.seats === undefined ? "Each keeps its own" : "On every shift"}</span>
                 </span>
                 <div className="stepper" role="group" aria-label="People needed">
                   <button
@@ -369,7 +358,7 @@ export function ShiftBulkEditSheet({
                     <Avatar id={p.memberId} name={p.name} link={false} />
                     <span className="grow stack">
                       <span className={"ellipsis" + (off ? " g" : "")}>{p.name}</span>
-                      <span className="label">{off ? "Comes off" : p.count === ahead.length ? "On every shift" : `On ${p.count} of ${ahead.length}`}</span>
+                      <span className="label">{off ? "Comes off" : p.count === ahead.length ? "All shifts" : `${p.count} of ${ahead.length} shifts`}</span>
                     </span>
                     <button
                       type="button"
@@ -386,7 +375,7 @@ export function ShiftBulkEditSheet({
                   <Avatar id={a.member.id} name={a.member.name} link={false} />
                   <span className="grow stack">
                     <span className="ellipsis">{a.member.name}</span>
-                    <span className="label">Goes on every shift · {shiftRoleNames[a.role]}</span>
+                    <span className="label">Added to all · {shiftRoleNames[a.role]}</span>
                   </span>
                   <button type="button" className="round flat" aria-label={"Don't add " + a.member.name} onClick={() => set({ add: c.add.filter((x) => x.member.id !== a.member.id) })}>
                     <X size={16} />
@@ -397,9 +386,8 @@ export function ShiftBulkEditSheet({
                 <span className="avatar seat" aria-hidden="true">
                   <Plus size={16} />
                 </span>
-                <span className="grow">Put someone on every shift</span>
+                <span className="grow">Add someone to all</span>
               </button>
-              {partNote}
             </div>
           )}
 
@@ -407,15 +395,15 @@ export function ShiftBulkEditSheet({
             "money",
             "Rent, quota and incentive",
             [
-              sharedRent !== undefined ? (sharedRent ? formatMoney(sharedRent, currency) + " rent" : "No rent") : "Different rent",
-              sharedQuota !== undefined ? (sharedQuota ? formatMoney(sharedQuota, currency) + " quota" : "No quota") : "Different quotas",
+              sharedRent !== undefined ? (sharedRent ? formatMoney(sharedRent, currency) + " rent" : "No rent") : "Varies",
+              sharedQuota !== undefined ? (sharedQuota ? formatMoney(sharedQuota, currency) + " quota" : "No quota") : "Varies",
             ].join(" · "),
           )}
           {open.includes("money") && c.money && (
             <div className={"stack gap-14 " + styles.bulkPart}>
               <MoneyField
-                label="Rent or booth fee, each"
-                placeholder={sharedRent === undefined ? "Keep as is" : "0"}
+                label="Rent or booth fee"
+                placeholder={sharedRent === undefined ? "Varies" : "0"}
                 value={c.money.rent}
                 onChange={(rent) => set({ money: { ...c.money!, rent } })}
                 currency={currency}
@@ -423,14 +411,14 @@ export function ShiftBulkEditSheet({
               <div className="grid-2">
                 <MoneyField
                   label="Sales quota"
-                  placeholder={sharedQuota === undefined ? "Keep as is" : "0"}
+                  placeholder={sharedQuota === undefined ? "Varies" : "0"}
                   value={c.money.quota}
                   onChange={(quota) => set({ money: { ...c.money!, quota } })}
                   currency={currency}
                 />
                 <MoneyField
                   label="Incentive"
-                  placeholder={sharedIncentive === undefined ? "Keep as is" : "0"}
+                  placeholder={sharedIncentive === undefined ? "Varies" : "0"}
                   value={c.money.incentive}
                   onChange={(incentive) => set({ money: { ...c.money!, incentive } })}
                   currency={currency}
@@ -461,7 +449,7 @@ export function ShiftBulkEditSheet({
           team={team}
           myMemberId={state.me?.memberId}
           currency={currency}
-          title="Put someone on every shift"
+          title="Add someone to all"
           exclude={[...c.add.map((a) => a.member.id), ...onShifts.filter((p) => p.count === ahead.length && !c.off.includes(p.memberId)).map((p) => p.memberId)]}
           onClose={() => setAdding(false)}
           onPick={(member, role) => {
@@ -522,10 +510,7 @@ export function ShiftBulkEditSheet({
             })}
             {changed.length > 6 && <p className="label list-more">and {plural(changed.length - 6, "more shift")}</p>}
           </RecordGroup>
-          {people.length > 0 && <p className="label">{andText(people, 3)} will see the change on their schedule right away.</p>}
-          {changed.length < bookings.length && (
-            <p className="label">{plural(bookings.length - changed.length, "shift")} already {bookings.length - changed.length === 1 ? "has" : "have"} these values and stay as they are.</p>
-          )}
+          {people.length > 0 && <p className="label">{andText(people, 3)} will see it right away.</p>}
         </Sheet>
       )}
     </>
