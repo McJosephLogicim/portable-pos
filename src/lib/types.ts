@@ -501,7 +501,21 @@ export type DeletedRecord =
   | { kind: "menuItem"; item: Product; index: number }
   | { kind: "booking"; booking: Booking };
 
+/** What a phone holds, so the server can send only what changed since. */
+export interface Revision {
+  id: string;
+  /** The account, role, week and app version it was read for. */
+  scope: string;
+  /** Set on a reply that left out records already held in this earlier revision. */
+  base?: string;
+  /** Each recent till: its number, the state of its record, its last receipt number and the state of its receipts. */
+  tills: [number: number, record: string, last: number, receipts: string][];
+  /** This phone changed its own copy since, so it needs the server's version back. */
+  stale?: boolean;
+}
+
 export type RegisterResponse = Bootstrap & {
+  revision?: Revision;
   syncIssues?: SyncIssue[];
   joinedExistingTill?: boolean;
   inviteDelivery?: "sent" | "failed" | "unavailable";
@@ -509,6 +523,7 @@ export type RegisterResponse = Bootstrap & {
 };
 
 export interface RegisterState extends Bootstrap {
+  revision?: Revision;
   syncIssues?: SyncIssue[];
   closingShiftId?: string;
   cart: CartLine[];

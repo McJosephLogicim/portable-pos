@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { newInviteCode } from "../lib/join-link";
 import { applyPlan, bookingIds, checkOpenShiftRoster, PlanError, type PlanCommand } from "../lib/team";
 import type { Booking, BusinessSummary, Me, Member } from "../lib/types";
 import type { Transaction } from "./db";
 import { RegisterError } from "./errors";
-import { bookings, businesses, members, profiles, shifts } from "./schema";
+import { bookings, businesses, members, shifts } from "./schema";
 
 /** The signed-in person. Email is set only once Supabase has confirmed it. */
 export interface Actor {
@@ -161,18 +161,42 @@ async function ownerRows(tx: Transaction, actor: Actor) {
 /** Every business this person is on, owned ones first, oldest first. */
 export async function listBusinesses(tx: Transaction, actor: Actor): Promise<BusinessSummary[]> {
   const rows = await tx
-    .select({ business: businesses, member: members })
+    .select({
+      id: businesses.id,
+      name: businesses.name,
+      owner: members.owner,
+      // The rest of the settings is large, and this runs for every business on every sync.
+      logo: sql<string | null>`${businesses.settings}->>'logo'`,
+      brand: sql<string | null>`${businesses.settings}->>'brand'`,
+    })
     .from(members)
     .innerJoin(businesses, eq(businesses.id, members.businessId))
     .where(eq(members.userId, actor.id))
     .orderBy(desc(members.owner), asc(businesses.createdAt), asc(businesses.id));
-  return rows.map(({ business, member }) => ({
-    id: business.id,
-    name: business.name,
-    owner: member.owner,
-    ...(business.settings?.logo ? { logo: business.settings.logo } : {}),
-    ...(business.settings?.brand ? { brand: business.settings.brand } : {}),
+  return rows.map(({ logo, brand, ...business }) => ({
+    ...business,
+    ...(logo ? { logo } : {}),
+    ...(brand ? { brand } : {}),
   }));
+}
+
+/** This person's row on the business picked in the app, or on their first one. */
+async function memberOf(tx: Transaction, actor: Actor): Promise<MemberRow | undefined> {
+  const [member] = await tx
+    .select(getTableColumns(members))
+    .from(members)
+    .innerJoin(businesses, eq(businesses.id, members.businessId))
+    .where(and(eq(members.userId, actor.id), actor.businessId ? eq(members.businessId, actor.businessId) : undefined))
+    .orderBy(desc(eq(businesses.ownerId, actor.id)), asc(businesses.createdAt), asc(businesses.id))
+    .limit(1);
+  return member;
+}
+
+/** Join waiting invites and find the person's membership, without locking or loading the business. */
+export async function joinedMember(tx: Transaction, actor: Actor) {
+  await claimInvites(tx, actor);
+  await ownerRows(tx, actor);
+  return memberOf(tx, actor);
 }
 
 /**
@@ -183,60 +207,27 @@ export async function listBusinesses(tx: Transaction, actor: Actor): Promise<Bus
 export async function resolveAccess(
   tx: Transaction,
   actor: Actor,
-  lock = true,
 ): Promise<{ business: BusinessRow; member: MemberRow } | null> {
-  if (lock) {
-    await claimInvites(tx, actor);
-    await ownerRows(tx, actor);
-  }
-  const mine = actor.businessId
-    ? and(eq(members.userId, actor.id), eq(members.businessId, actor.businessId))
-    : eq(members.userId, actor.id);
-  let [member] = await tx
-    .select()
-    .from(members)
-    .innerJoin(businesses, eq(businesses.id, members.businessId))
-    .where(mine)
-    .orderBy(desc(eq(businesses.ownerId, actor.id)), asc(businesses.createdAt), asc(businesses.id))
-    .limit(1)
-    .then((rows) => rows.map((r) => r.members));
-  if (!member && !lock) {
-    // A read before the owner row exists still sees the owner's business.
-    const [owned] = await tx
-      .select()
-      .from(businesses)
-      .where(
-        actor.businessId
-          ? and(eq(businesses.ownerId, actor.id), eq(businesses.id, actor.businessId))
-          : eq(businesses.ownerId, actor.id),
-      )
-      .orderBy(asc(businesses.createdAt), asc(businesses.id))
-      .limit(1);
-    const [profile] = owned ? await tx.select().from(profiles).where(eq(profiles.userId, actor.id)) : [];
-    if (owned)
-      member = {
-        id: "owner",
-        businessId: owned.id,
-        userId: actor.id,
-        email: actor.email ?? "",
-        inviteCode: null,
-        name: profile?.name ?? ownerName(actor),
-        roles: ["cashier", "server"],
-        photo: profile?.photo ?? null,
-        details: profile?.details ?? null,
-        rate: 0,
-        owner: true,
-        createdAt: owned.createdAt,
-      };
-  }
-  if (!member) return null;
-  const query = tx.select().from(businesses).where(eq(businesses.id, member.businessId));
-  const [business] = await (lock ? query.for("update") : query);
-  if (business && lock) {
-    // Access can change while this request waits for the business lock.
-    [member] = await tx.select().from(members).where(eq(members.id, member.id));
-  }
+  const joined = await joinedMember(tx, actor);
+  if (!joined) return null;
+  const [business] = await tx.select().from(businesses).where(eq(businesses.id, joined.businessId)).for("update");
+  // Access can change while this request waits for the business lock.
+  const [member] = business ? await tx.select().from(members).where(eq(members.id, joined.id)) : [];
   return business && member ? { business, member } : null;
+}
+
+/** Who is reading older records. Nothing is locked, and the menu and settings stay in the database. */
+export async function readerAccess(tx: Transaction, actor: Actor) {
+  const member = await memberOf(tx, actor);
+  if (member) return { businessId: member.businessId, owner: member.owner, till: member.owner || member.roles.includes("cashier") };
+  // A read before the owner row exists still sees the owner's business.
+  const [owned] = await tx
+    .select({ id: businesses.id })
+    .from(businesses)
+    .where(and(eq(businesses.ownerId, actor.id), actor.businessId ? eq(businesses.id, actor.businessId) : undefined))
+    .orderBy(asc(businesses.createdAt), asc(businesses.id))
+    .limit(1);
+  return owned ? { businessId: owned.id, owner: true, till: true } : null;
 }
 
 /** Run a team or schedule command against the locked business. */

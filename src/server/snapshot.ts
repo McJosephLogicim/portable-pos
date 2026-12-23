@@ -1,9 +1,10 @@
 import { withCurrentShiftStockNames } from "../lib/stock-names";
 import { reversalPublicKey } from "./pin";
-import { and, asc, between, desc, eq, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, sum } from "drizzle-orm";
+import { and, asc, between, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, notExists, or, sql, sum } from "drizzle-orm";
 import { legacyStockUses } from "../lib/domain";
-import type { Bootstrap, Expense, Sale, Shift } from "../lib/types";
+import type { Bootstrap, Expense, Revision, Sale, Shift } from "../lib/types";
 import { stockModel, withoutMenuCosts, withoutStockCosts } from "../lib/stock";
+import { changesSince, closedTills, windowStart, viewerOf } from "./changes";
 import type { Transaction } from "./db";
 import { z } from "zod";
 import { ensure } from "./errors";
@@ -95,9 +96,28 @@ export function presentExpense(row: typeof expenses.$inferSelect): Expense {
   };
 }
 
+const { menuHistory: _history, menu: _menu, ...tillColumns } = getTableColumns(shifts);
+/** A running till's earlier menus are only read for what each item used up, so skip prices, options and photos. */
+const runningColumns = {
+  ...tillColumns,
+  menu: shifts.menu,
+  menuHistory: sql`(
+    select coalesce(jsonb_agg(jsonb_build_object('id', revision->'id', 'appliedAt', revision->'appliedAt', 'previousMenu', (
+      select coalesce(jsonb_agg(jsonb_build_object('id', item->'id', 'stock', item->'stock', 'uses', item->'uses') order by at), '[]')
+      from jsonb_array_elements(revision->'previousMenu') with ordinality items(item, at)
+    )) order by n), '[]')
+    from jsonb_array_elements(${shifts.menuHistory}) with ordinality revisions(revision, n))`.mapWith(shifts.menuHistory),
+};
+/** A closed till's report needs no menu beyond items that were counted themselves. */
+const closedColumns = {
+  ...tillColumns,
+  menu: sql`jsonb_path_query_array(${shifts.menu}, '$[*] ? (@.stock == true)')`.mapWith(shifts.menu),
+  menuHistory: sql`'[]'::jsonb`.mapWith(shifts.menuHistory),
+};
+
 /** A closed shift without its menu, but with the stock items its report names. */
 function closedShift(row: typeof shifts.$inferSelect, currency: string) {
-  const shift = presentShift({ ...row, menuHistory: [] }, currency);
+  const shift = presentShift(row, currency);
   if (!row.stock && !row.stockSets?.length) return { ...shift, menu: [], legacyStockUses: undefined };
   const { items } = stockModel(shift.settings.stockItems, row.menu);
   return { ...shift, menu: [], legacyStockUses: undefined, settings: { ...shift.settings, stockItems: items } };
@@ -127,6 +147,8 @@ const position = z.object({
   shift: z.number().int().positive(),
   sequence: z.number().int().positive(),
   bookingId: z.uuid().optional(),
+  // Only these tills' receipts, each from the number after the last one the phone holds.
+  changed: z.array(z.tuple([z.number().int().positive(), z.number().int().nonnegative()])).max(200).optional(),
 });
 type Position = z.infer<typeof position>;
 type Page = { sales: Sale[]; nextSales?: string };
@@ -138,7 +160,7 @@ export async function historyPage(
   owner = false,
 ): Promise<Page> {
   ensure(
-    typeof cursor === "string" && cursor.length <= 512,
+    typeof cursor === "string" && cursor.length <= 4096,
     "Couldn't load older sales. Try again.",
   );
   let values;
@@ -153,7 +175,7 @@ export async function historyPage(
   const { newestShift, oldestShift } = values.data;
   ensure(oldestShift <= newestShift, "Couldn't load older sales. Try again.");
   if (!businessId || (values.data.bookingId && !owner)) return { sales: [] };
-  return receiptsPage(tx, businessId, oldestShift, newestShift, values.data, values.data.bookingId);
+  return receiptsPage(tx, businessId, oldestShift, newestShift, values.data, values.data.bookingId, values.data.changed);
 }
 
 async function receiptsPage(
@@ -163,6 +185,7 @@ async function receiptsPage(
   newestShift: number,
   after?: Position,
   bookingId?: string,
+  changed?: Position["changed"],
 ): Promise<Page> {
   const pageSize = 100;
   const rows = await tx
@@ -174,6 +197,7 @@ async function receiptsPage(
         eq(shifts.businessId, businessId),
         between(shifts.number, oldestShift, newestShift),
         bookingId ? and(eq(shifts.bookingId, bookingId), isNull(sales.reversedAt)) : undefined,
+        changed && or(...changed.map(([till, held]) => and(eq(shifts.number, till), gt(sales.sequence, held)))),
         after &&
           or(
             lt(shifts.number, after.shift),
@@ -204,6 +228,7 @@ async function receiptsPage(
         oldestShift,
         newestShift,
         bookingId,
+        changed,
         shift: last.shiftNumber,
         sequence: last.row.sequence,
       }),
@@ -256,23 +281,29 @@ export async function snapshot(
   tx: Transaction,
   access: Access,
   view: { till?: string | null; deviceId?: string } = {},
-): Promise<Bootstrap & { nextSales?: string }> {
+  { known, asRead }: { known?: Revision | null; asRead?: boolean } = {},
+): Promise<Bootstrap & { nextSales?: string; revision?: Revision }> {
   if (!access) return empty;
-  // Read again: the command may have just changed them.
-  const [business] = await tx.select().from(businesses).where(eq(businesses.id, access.business.id));
-  const [member] = await tx.select().from(members).where(eq(members.id, access.member.id));
+  // Read again, unless nothing changed them: the command may have.
+  const [business] = asRead ? [access.business] : await tx.select().from(businesses).where(eq(businesses.id, access.business.id));
+  const [member] = asRead ? [access.member] : await tx.select().from(members).where(eq(members.id, access.member.id));
   if (!business) return empty;
   const me = presentMe(member ?? access.member);
 
-  const running = await tx.select().from(shifts)
+  // Before any other read, so a change arriving meanwhile is picked up next time.
+  const changes = known === undefined ? undefined
+    : await changesSince(tx, viewerOf(member ?? access.member), view, business.currency, known);
+  const running = await tx.select(runningColumns).from(shifts)
     .where(and(eq(shifts.businessId, business.id), isNull(shifts.closedAt)))
     .orderBy(desc(shifts.number));
-  const closed = await tx.select().from(shifts)
+  const closed = await tx.select({ id: shifts.id, number: shifts.number, bookingId: shifts.bookingId }).from(shifts)
     .where(and(eq(shifts.businessId, business.id), isNotNull(shifts.closedAt)))
     .orderBy(desc(shifts.number))
-    .limit(30);
+    .limit(closedTills);
+  const missing = closed.filter((till) => !changes?.heldTills.includes(till.number)).map((till) => till.id);
+  const closedRows = missing.length ? await tx.select(closedColumns).from(shifts).where(inArray(shifts.id, missing)) : [];
   // Two months back for the books, and everything ahead.
-  const since = new Date(Date.now() - 62 * 86400000).toISOString();
+  const since = windowStart();
   const recentBookings = await tx
     .select()
     .from(bookings)
@@ -397,12 +428,16 @@ export async function snapshot(
   const recoveryTillIds = me.owner ? running.filter((shift) => shift.id !== active?.id &&
     (!shift.bookingId || !bookingsById.get(shift.bookingId)?.staff.some((slot) => joinedIds.has(slot.memberId))))
     .map((shift) => shift.id) : [];
-  const history = recent.length
+  const receipts = changes?.receipts;
+  const history = recent.length && (!receipts || receipts.length)
     ? await receiptsPage(
         tx,
         business.id,
         recent[recent.length - 1].number,
         recent[0].number,
+        undefined,
+        undefined,
+        receipts,
       )
     : { sales: [] };
   return {
@@ -413,7 +448,7 @@ export async function snapshot(
     offlineReversalKey: await reversalPublicKey(tx, business),
     soldOut: active?.soldOut ?? [],
     recoveryTillIds,
-    shifts: recent.map((row) =>
+    shifts: [...running, ...closedRows].sort((a, b) => b.number - a.number).map((row) =>
       row.closedAt ? closedShift(row, currency) : withCurrentShiftStockNames(presentShift(row, currency), menu, settings?.stockItems),
     ),
     expenses: recent.length
@@ -426,5 +461,6 @@ export async function snapshot(
         ).map(presentExpense)
       : [],
     ...history,
+    ...(changes ? { revision: changes.revision } : {}),
   };
 }

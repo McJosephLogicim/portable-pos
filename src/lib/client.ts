@@ -1,6 +1,6 @@
 import { createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import { LoginExpired, loginDeadline } from "./login-session";
-import type { BookingRecordKind, BookingRecords, RegisterResponse, Sale } from "./types";
+import type { BookingRecordKind, BookingRecords, RegisterResponse, Revision, Sale } from "./types";
 
 export class RequestFailure extends Error {
   constructor(
@@ -170,6 +170,12 @@ async function sessionFor(key: string, what: string) {
 
 export function api(key: string, body: Record<string, unknown>): Promise<RegisterResponse> {
   return registerRequest(key, body);
+}
+
+/** Check in with what this phone holds. Null when there is nothing newer. */
+export async function checkRegister(key: string, body: { deviceId: string; till: string | null; known: Revision | null }): Promise<RegisterResponse | null> {
+  const data = await registerRequest<RegisterResponse & { unchanged?: true }>(key, { action: "bootstrap", ...body });
+  return data.unchanged ? null : data;
 }
 
 export function loadBookingRecords(key: string, bookingId: string, kind: BookingRecordKind): Promise<BookingRecords> {
