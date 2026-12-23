@@ -5,12 +5,12 @@ import { Camera, MapPin, X } from "lucide-react";
 import { blocked } from "@/lib/reject";
 import { blobToDataUrl, compressEvidencePhoto } from "@/lib/photo";
 import {
-  cleanDetails, fieldProblem, relationships, STAFF_PURPOSE, staffSteps, stepDone, stepProblem, type StaffStep,
+  cleanDetails, fieldProblem, relationships, STAFF_PURPOSE, staffDetailsDone, staffSteps, stepDone, stepProblem, type StaffStep,
 } from "@/lib/staff-details";
 import type { Place, StaffDetails } from "@/lib/types";
 import { SuggestInput } from "./combobox";
 import { LocationPicker, MapPreview } from "./places";
-import { buzz, errorText, Sheet, useProof } from "./ui";
+import { buzz, errorText, PhotoPicker, Sheet, useProof } from "./ui";
 
 /** Shows a saved ID photo, which needs the signed-in account to load. */
 export function useShownPhoto(url: string | undefined) {
@@ -301,43 +301,92 @@ export function StaffDetailsSheet({
 
 const ASK_AGAIN = 3 * 24 * 60 * 60 * 1000;
 
+/** Where a teammate is in the steps after joining. */
+type JoinStep = "details" | "photo" | null;
+
 /**
- * After someone joins a team, ask for their staff details once. "Later" waits a few days
- * before asking again; Settings keeps a dot on Staff details until they're done.
+ * After someone joins a team, by the open team link or their own invite: their staff details,
+ * then a profile photo. Anything already filled in is skipped. "Later" on the details waits a
+ * few days before asking again; skipping the photo is for good, since it can be added on the profile.
  */
-export function StaffDetailsPrompt({ userId, businessId, timeZone, name, details, onSave, onSaved }: {
+export function JoinSteps({ userId, businessId, timeZone, name, details, photo, onSave, onSaved }: {
   userId: string;
   businessId: string;
   timeZone: string;
   name: string;
   details?: StaffDetails;
-  onSave: (input: { details: StaffDetails; name?: string }) => Promise<void>;
+  photo?: string;
+  onSave: (input: { details?: StaffDetails; name?: string; photo?: string | null }) => Promise<void>;
   onSaved: (text: string) => void;
 }) {
-  const storageKey = `pos:staff-details-later:${userId}:${businessId}`;
-  const [open, setOpen] = useState(false);
+  const laterKey = `pos:staff-details-later:${userId}:${businessId}`;
+  // One profile per account, so the photo is asked once, not once per team.
+  const photoKey = `pos:profile-photo-skipped:${userId}`;
+  const [step, setStep] = useState<JoinStep>(null);
+  const photoStep = (): JoinStep => (photo || localStorage.getItem(photoKey) ? null : "photo");
   useEffect(() => {
-    const later = Number(localStorage.getItem(storageKey) ?? 0);
-    setOpen(Date.now() - later > ASK_AGAIN);
-  }, [storageKey]);
-  if (!open) return null;
-  return (
+    const later = Number(localStorage.getItem(laterKey) ?? 0);
+    setStep(!staffDetailsDone(details) && Date.now() - later > ASK_AGAIN ? "details" : photoStep());
+    // Decided once when the steps start; saving moves on explicitly.
+  }, [laterKey]);
+
+  if (step === "details") return (
     <StaffDetailsSheet
       self
       timeZone={timeZone}
       name={name}
       details={details}
       onClose={() => {
-        localStorage.setItem(storageKey, String(Date.now()));
-        setOpen(false);
+        localStorage.setItem(laterKey, String(Date.now()));
+        setStep(photoStep());
       }}
       onSave={async (input) => {
         await onSave(input);
-        localStorage.removeItem(storageKey);
+        localStorage.removeItem(laterKey);
         onSaved("Staff details saved");
-        setOpen(false);
+        setStep(photoStep());
         return false;
       }}
     />
+  );
+  if (step === "photo") return (
+    <ProfilePhotoStep
+      photo={photo}
+      // The photo showing in the sheet is the confirmation; no toast over it.
+      onChange={(next) => onSave({ photo: next ?? null })}
+      onDone={(skipped) => {
+        if (skipped) localStorage.setItem(photoKey, String(Date.now()));
+        setStep(null);
+      }}
+    />
+  );
+  return null;
+}
+
+/** The last step after joining: a profile photo, so teammates know who's on the shift. Optional. */
+function ProfilePhotoStep({ photo, onChange, onDone }: {
+  photo?: string;
+  onChange: (photo: string | undefined) => Promise<void>;
+  onDone: (skipped: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Sheet
+      title="Profile photo"
+      busy={busy}
+      onClose={() => onDone(!photo)}
+      help={<p>Your teammates see it on shifts, the team list and the leaderboard. You can change it any time on your profile.</p>}
+      footer={
+        photo ? (
+          <button type="button" className="btn block" disabled={busy} onClick={() => onDone(false)}>Done</button>
+        ) : (
+          <button type="button" className="btn ghost block" disabled={busy} onClick={() => onDone(true)}>Skip for now</button>
+        )
+      }
+    >
+      <div className="card card-pad">
+        <PhotoPicker face value={photo} label="profile photo" onBusyChange={setBusy} onChange={onChange} />
+      </div>
+    </Sheet>
   );
 }
