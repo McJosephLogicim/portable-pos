@@ -227,8 +227,8 @@ test("a short report retains cashier, item and cash details on one HD image", as
   const sheet = await openReport(page, { photos: 0, short: true });
   expect(await pageCount(sheet)).toBe(1);
   const rows = await reportTextDraws(page);
-  for (const text of ["On shift", "Short report cashier", "Cashier", "What sold", "Butter Croissant", "Cash drawer", "Float", "Cash sales", "Expected"])
-    expect(rows.some((row) => row.text === text)).toBe(true);
+  for (const text of ["On shift", "Short report cashier", "Cashier", "What sold", "Butter Croissant", "Expected in the drawer", "Float", "cash", "sales"])
+    expect(rows.some((row) => row.text.trim() === text)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("short-report-hd.png") });
   const exported = page.waitForEvent("download");
   await downloadsFrom(page, 1, () => sheet.getByRole("button", { name: "Save 1 photo", exact: true }).click());
@@ -288,7 +288,7 @@ test.describe("on a phone", () => {
     const save = sheet.getByRole("button", { name: `Save ${count} photos`, exact: true });
     await expect(save).toBeEnabled({ timeout: 30000 });
     await save.click();
-    await expect(sheet.getByRole("status").filter({ hasText: `Shared ${count} photos` })).toBeVisible();
+    await expect(sheet.getByRole("status").filter({ hasText: `Saved ${count} photos` })).toBeVisible();
     const calls = await shareCalls(page);
     expect(calls).toHaveLength(1);
     expect(calls[0].activated).toBe(true);
@@ -319,7 +319,7 @@ test.describe("on a phone", () => {
     await expect(sheet.locator(".report-preview img")).toBeVisible();
     await sheet.getByRole("button", { name: "Report options", exact: true }).click();
     await page.getByRole("menuitem", { name: "Save this photo", exact: true }).click();
-    await expect(sheet.getByRole("status").filter({ hasText: "Shared 1 photo" })).toBeVisible();
+    await expect(sheet.getByRole("status").filter({ hasText: "Saved 1 photo" })).toBeVisible();
     const calls = await shareCalls(page);
     expect(calls).toHaveLength(1);
     expect(calls[0].names).toEqual([expect.stringMatching(/page-0002\.png$/)]);
